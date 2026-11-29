@@ -1357,6 +1357,7 @@ def make_batch_clients(prefix, flow_val, existing_emails):
 share_link = ""
 share_items = []
 clash_items = []
+loon_items = []
 new_client_emails = []
 tag = f"in-{port}"
 
@@ -1463,6 +1464,8 @@ elif mode == "1":
         if not is_xhttp:
             safe_nm = c["email"].replace('"', '\\"')
             clash_items.append((c["email"], f'- {{name: "{safe_nm}", type: vless, server: "{server_ip}", port: {port}, uuid: "{c["id"]}", udp: true, tls: true, flow: xtls-rprx-vision, servername: "{sni}", reality-opts: {{public-key: "{pub}", short-id: "{sid}"}}, client-fingerprint: chrome}}'))
+            loon_nm = c["email"].replace('=', '-').replace(',', '-')
+            loon_items.append((c["email"], f'{loon_nm} = VLESS, {server_ip}, {port}, "{c["id"]}", transport=tcp, flow=xtls-rprx-vision, public-key="{pub}", short-id={sid}, over-tls=true, sni={sni}, tls-profile=chrome147, udp=true'))
     share_link = share_items[0][1] if len(share_items) == 1 else ""
     print("RESULT_TYPE=LINK")
 elif mode == "2":
@@ -1565,6 +1568,8 @@ for _em, _lnk in share_items:
     print(f"SHARE_LINK_ITEM={_em}|{_lnk}")
 for _em, _cy in clash_items:
     print(f"CLASH_YAML_ITEM={_em}|{_cy}")
+for _em, _ly in loon_items:
+    print(f"LOON_ITEM={_em}|{_ly}")
 if share_link:
     print("SHARE_LINK=" + share_link)
 GENPY
@@ -1718,6 +1723,13 @@ if [ -f /tmp/pure_result.txt ]; then
             [ -z "$_cy" ] && continue
             printf "  ${WHITE}%s${R}\n" "$_cy"
         done < <(grep "^CLASH_YAML_ITEM=" /tmp/pure_result.txt)
+    fi
+    if grep -q "^LOON_ITEM=" /tmp/pure_result.txt; then
+        printf "\n  ${CYAN}【Loon 原生节点配置（已适配 Xray v26 REALITY，直接贴入 [Proxy]）】：${R}\n"
+        while IFS='|' read -r _lem _ly; do
+            [ -z "$_ly" ] && continue
+            printf "  ${WHITE}%s${R}\n" "$_ly"
+        done < <(grep "^LOON_ITEM=" /tmp/pure_result.txt)
     fi
     rm -f /tmp/pure_result.txt
 fi

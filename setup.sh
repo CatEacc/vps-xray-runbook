@@ -1841,6 +1841,9 @@ elif mode == '1':
             safe_em = cl['email'].replace('"', '\\"')
             fl_y = f", flow: {cl.get('flow')}" if cl.get('flow') else ""
             print(f'CLASH_YAML_ITEM={cl["email"]}|- {{name: "{safe_em}", type: vless, server: "{server_ip}", port: {port}, uuid: "{cl["id"]}", udp: true, tls: true{fl_y}, servername: "{_sni_act}", reality-opts: {{public-key: "{_pbk_act}", short-id: "{_sid_act}"}}, client-fingerprint: chrome}}')
+            loon_nm = cl['email'].replace('=', '-').replace(',', '-')
+            fl_l = f", flow={cl.get('flow')}" if cl.get('flow') else ""
+            print(f'LOON_ITEM={cl["email"]}|{loon_nm} = VLESS, {server_ip}, {port}, "{cl["id"]}", transport=tcp{fl_l}, public-key="{_pbk_act}", short-id={_sid_act}, over-tls=true, sni={_sni_act}, tls-profile=chrome147, udp=true')
         if idx_c == 0 and len(batch_cls) == 1:
             print(f"SHARE_LINK={cl_link}")
 
@@ -2327,6 +2330,13 @@ if [ -f /tmp/setup_result.txt ]; then
             [ -z "$_cy" ] && continue
             printf "  ${WHITE}%s${R}\n" "$_cy"
         done < <(grep "^CLASH_YAML_ITEM=" /tmp/setup_result.txt)
+    fi
+    if grep -q "^LOON_ITEM=" /tmp/setup_result.txt; then
+        printf "\n  ${CYAN}【Loon 原生节点配置（已适配 Xray v26 REALITY，直接贴入 [Proxy]）】：${R}\n"
+        while IFS='|' read -r _lem _ly; do
+            [ -z "$_ly" ] && continue
+            printf "  ${WHITE}%s${R}\n" "$_ly"
+        done < <(grep "^LOON_ITEM=" /tmp/setup_result.txt)
     fi
     rm -f /tmp/setup_result.txt
 fi

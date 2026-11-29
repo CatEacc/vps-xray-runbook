@@ -761,6 +761,7 @@ systemctl is-active x-ui chrony && ss -tlnp | grep -E '443|2053|8443'
 | **Hy2 刚通几秒断流（`no recent network activity`）** | 客户端漏配 `mport`，单 UDP 端口跑大流量触发运营商流控。 | 链接必须带 `&mport=20000-50000`。 |
 | **Xray v26.2.6+ 拒连“不安全证书”** | 新版封杀无约束 `allowInsecure: true`。 | 使用正规 Let's Encrypt 证书，或通过 `pinSHA256` 锁定指纹。 |
 | **XHTTP 节点在 Clash / sing-box 无法导入** | 非 Xray 内核客户端对 XHTTP 适配有限。 | 优先用最新版 v2rayN / v2rayNG / Shadowrocket；多客户端通用请选 `raw + REALITY + Vision`。 |
+| **iOS Loon 测 REALITY 显示 `failed`（电脑端正常）** | Loon 默认 `tls-profile=chrome` 指纹与 Xray v26.x REALITY 不兼容（`3x-ui#7142`）。 | 将 Loon 节点参数中的 `tls-profile=chrome` 改为 `tls-profile=chrome147`，或直接复制脚本末尾输出的 Loon 原生配置。 |
 | **v2rayN 开 Tun 导致 CPU 100% / 断网** | 多网卡或系统代理叠加导致路由回环。 | 日常冲浪仅开系统代理；全局需求换用 WFP 驱动级 TUN 客户端。 |
 
 ---
