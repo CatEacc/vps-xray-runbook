@@ -975,8 +975,11 @@ else
     timedatectl set-timezone Asia/Shanghai 2>/dev/null || true
 fi
 
+DISK_AVAIL_MB=$(df -Pm / 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)
 if [ ! -f /swapfile ]; then
-    if fallocate -l 1G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none; then
+    if [ "${DISK_AVAIL_MB:-0}" -lt 1500 ]; then
+        echo "  [提示] 根目录剩余磁盘空间仅 ${DISK_AVAIL_MB:-0}MB (< 1500MB)，已自动跳过 1GB Swap 创建以防撑爆极小盘。"
+    elif fallocate -l 1G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none; then
         chmod 600 /swapfile
         mkswap /swapfile >/dev/null 2>&1 || true
         if ! swapon /swapfile 2>/dev/null; then
