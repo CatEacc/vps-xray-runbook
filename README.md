@@ -62,7 +62,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 * **方案 2：`Cloudflare CDN 优选`（`VLESS + XHTTP + TLS`）**
   * 默认端口 `2053`（回车即用，支持自定义其他 CF HTTPS 回源端口），内置 6 选 1 实测优选入口并自动输出免改加速链接与二维码。
 * **方案 3：`Hysteria 2`（含 `20000-50000` 端口跳跃，支持一键中转家宽与 `pinSHA256` 证书锁定）**
-  * 按线路可选标准 **QUIC BBR**（精品优化线）或 **Brutal**（廉价高丢包线）；默认 `insecure=0` + `pinSHA256`（Clash YAML 同步输出 `fingerprint` 与 `skip-cert-verify: false`）；若同机已跑 `TCP 443 REALITY`，默认错开至 `UDP 8443` 监听。
+  * 按线路可选标准 **QUIC BBR**（精品优化线）或 **Brutal**（廉价高丢包线）；伪装域名默认自动沿用本机 VLESS REALITY SNI（亦支持自定义），自签证书输出 `insecure=1` + `pinSHA256`（Clash YAML 同步输出 `fingerprint` 与 `skip-cert-verify: true` 跳过 CA 链校验并锁定指纹）；若同机已跑 `TCP 443 REALITY`，默认错开至 `UDP 8443` 监听。
 * **方案 4：`纯系统底层内核调优模式`**
   * 仅部署 BBR / 按内存分档网络缓冲区 / 1GB Swap / MPTCP 防护 / Fail2ban / Chrony 对时 / Journald 50M 收敛，不安装任何代理面板。
 * **只读实用工具**：支持 `[5]` 一键回滚底层调优、`[6]` 只读导出全部节点链接与二维码、`[7]` **本机家宽 / 商宽 / 机房 IP 与环境快检**（直查 PTR 反解、官方 RDAP 归属、机房属性、Hyper-V 与出站 `TCP 25` 状态，不碰易误报的流媒体解锁）、`[8]` **REALITY 优选 SNI 测速与域名四重体检**（纯只读并发测速当前地区本土非 CF 候选池，并支持输入任意自定义域名检测 `TLS 1.3 + H2` / 非 CF / 无国内 CDN / 大陆直连可达，不改动本机任何配置；亦支持 `bash setup.sh sni` 直达）。
@@ -616,7 +616,7 @@ systemctl restart x-ui
      * 进入 Cloudflare 后台 → **DNS → Records → Add record**：
      * Type 选 **`A`**，Name 填子域（例如 `cf`，对应完整域名 `cf.example.com`），IPv4 address 填你的 **VPS 真实 IP**，**Proxy status 必须打开橙色云朵（Proxied）**。
   3. **设置 SSL/TLS 加密模式（最容易出错！）**：
-     * 进入 **SSL/TLS → Overview**，将加密模式设为 **`Full`（完全）**。
+     * 进入 **SSL/TLS → Overview**，若当前为新版默认的「自动 SSL/TLS」，点击 **「配置 (Configure) → 自定义 SSL/TLS」** 后将加密模式设为 **`Full`（完全）**。
      * ⚠️ **不要选 `Flexible`**（会无限重定向或连不上）；**使用脚本自动生成的自签证书时也不要选 `Full (Strict)`**（否则 CF 回源校验不通过，直接报 `526`）。
      * 如需使用最高安全等级 **`Full (Strict)`**，请自行用 `acme.sh` 或 Cloudflare 后台 **SSL/TLS → Origin Server** 签发源站证书替换自签证书。
   4. **确认端口与网络开关**：
