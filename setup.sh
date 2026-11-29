@@ -751,6 +751,21 @@ case "$MODE" in
     3)
         read -rp "$(printf "  ${YELLOW}请输入 Hysteria 2 本地 UDP 监听端口 (回车默认 8443 以错开 TCP 443，也可填 443): ${R}")" LISTEN_PORT
         LISTEN_PORT=$(validate_port "${LISTEN_PORT:-8443}" 8443)
+        HY2_SNI_DEFAULT=$(python3 -c "import sqlite3,json,os; db='/etc/x-ui/x-ui.db'; con=sqlite3.connect(db) if os.path.exists(db) else None; rows=con.execute('SELECT stream_settings FROM inbounds WHERE enable=1 ORDER BY id DESC').fetchall() if con else []; print(next((n for (r,) in rows for n in (json.loads(r or '{}').get('realitySettings',{}).get('serverNames') or []) if n), ''))" 2>/dev/null || true)
+        if [ -n "$HY2_SNI_DEFAULT" ]; then
+            printf "  ${CYAN}提示：建议 Hysteria 2 伪装域名与本机 VLESS REALITY 保持一致（避免烂大街的 www.bing.com，同 IP 对外站点更统一）。${R}\n"
+            read -rp "$(printf "  ${YELLOW}请输入 Hysteria 2 伪装域名 / SNI (回车自动沿用本机 VLESS SNI: %s，也可自定义): ${R}" "$HY2_SNI_DEFAULT")" HY2_SNI_IN
+            HY2_SNI=$(clean_domain "${HY2_SNI_IN:-$HY2_SNI_DEFAULT}")
+        else
+            printf "  ${CYAN}提示：建议选用正规大站作为 Hysteria 2 伪装域名（避免烂大街的 www.bing.com；若后续再搭 VLESS 建议保持同一 SNI）。${R}\n"
+            read -rp "$(printf "  ${YELLOW}请输入 Hysteria 2 伪装域名 / SNI (回车默认 addons.mozilla.org，也可自定义): ${R}")" HY2_SNI_IN
+            HY2_SNI=$(clean_domain "${HY2_SNI_IN:-addons.mozilla.org}")
+        fi
+        if [[ ! "$HY2_SNI" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+            printf "  ${ORANGE}-> [提示] 域名格式异常，自动回退 %s${R}\n" "${HY2_SNI_DEFAULT:-addons.mozilla.org}"
+            HY2_SNI="${HY2_SNI_DEFAULT:-addons.mozilla.org}"
+        fi
+        printf "  ${GREEN}-> 已选定 Hysteria 2 伪装 SNI:${R} ${WHITE}%s${R}\n" "$HY2_SNI"
         read -rp "$(printf "  ${YELLOW}是否为廉价高丢包线路开启 Brutal？(CN2/9929 精品线强烈选 n) [y/N]: ${R}")" HY2_BRUTAL
         HY2_BRUTAL="${HY2_BRUTAL:-n}"
         prompt_multi_clients "Hy2-PortHopping"
@@ -912,12 +927,15 @@ else:
 if os.path.exists('/etc/hysteria/config.yaml'):
     hy_port = '8443'
     hy_pass = ''
+    hy_sni = ''
     for line in open('/etc/hysteria/config.yaml', encoding='utf-8', errors='ignore'):
         ls = line.strip()
         if ls.startswith('listen:'):
             hy_port = ls.split('#', 1)[0].rsplit(':', 1)[-1].strip().strip('"').strip("'")
         elif ls.startswith('password:'):
             hy_pass = ls.split('#', 1)[0].split(':', 1)[1].strip().strip('"').strip("'")
+        elif ls.startswith('url:') and '://' in ls:
+            hy_sni = ls.split('://', 1)[1].split('/', 1)[0].strip().strip('"').strip("'")
     pin = ''
     if os.path.exists('/etc/hysteria/server.crt'):
         try:
@@ -927,13 +945,23 @@ if os.path.exists('/etc/hysteria/config.yaml'):
             ).split('=', 1)[1].strip()
         except Exception:
             pass
+        if not hy_sni:
+            try:
+                subj = subprocess.check_output(
+                    ['openssl', 'x509', '-in', '/etc/hysteria/server.crt', '-noout', '-subject'],
+                    text=True
+                )
+                if 'CN' in subj:
+                    hy_sni = subj.split('CN', 1)[1].split('=', 1)[1].split(',', 1)[0].strip()
+            except Exception:
+                pass
+    hy_sni = hy_sni or 'addons.mozilla.org'
     if hy_pass:
-        insec = '0' if pin else '1'
-        hy_url = f"hysteria2://{urllib.parse.quote(hy_pass, safe='')}@{uri_ip}:{hy_port}?insecure={insec}&sni=www.bing.com&pinSHA256={pin}&mport=20000-50000#Hysteria2-PortHopping"
+        # 自签证书需 insecure=1 / skip-cert-verify: true 跳过 CA 链校验，同时保留 pinSHA256 / fingerprint 严格锁定指纹
+        hy_url = f"hysteria2://{urllib.parse.quote(hy_pass, safe='')}@{uri_ip}:{hy_port}?insecure=1&sni={hy_sni}&pinSHA256={pin}&mport=20000-50000#Hysteria2-PortHopping"
         print(f"  [Hysteria2] {hy_url}")
-        scv = 'false' if pin else 'true'
         fp_part = f', fingerprint: "{pin}"' if pin else ''
-        print(f'    [Clash/Mihomo] - {{name: "Hysteria2-PortHopping", type: hysteria2, server: "{server_ip}", port: {hy_port}, password: "{hy_pass}", ports: "20000-50000", sni: "www.bing.com"{fp_part}, skip-cert-verify: {scv}}}')
+        print(f'    [Clash/Mihomo] - {{name: "Hysteria2-PortHopping", type: hysteria2, server: "{server_ip}", port: {hy_port}, password: "{hy_pass}", ports: "20000-50000", sni: "{hy_sni}"{fp_part}, skip-cert-verify: true}}')
         print_qr(hy_url)
         found += 1
 
@@ -1525,11 +1553,13 @@ if [ "$MODE" = "2" ]; then
 fi
 
 if [ "$MODE" = "3" ]; then
+    HY2_SNI="${HY2_SNI:-addons.mozilla.org}"
     mkdir -p /etc/hysteria
-    if [ ! -f /etc/hysteria/server.crt ] || [ ! -f /etc/hysteria/server.key ]; then
+    CUR_HY2_CN=$(openssl x509 -in /etc/hysteria/server.crt -noout -subject 2>/dev/null | sed -n 's/.*CN[[:space:]]*=[[:space:]]*\([^,/]*\).*/\1/p' || true)
+    if [ ! -f /etc/hysteria/server.crt ] || [ ! -f /etc/hysteria/server.key ] || [ "$CUR_HY2_CN" != "$HY2_SNI" ]; then
         openssl ecparam -genkey -name prime256v1 -out /etc/hysteria/server.key
         openssl req -new -x509 -days 3650 -key /etc/hysteria/server.key -out /etc/hysteria/server.crt \
-          -subj "/CN=www.bing.com" -addext "subjectAltName=DNS:www.bing.com" 2>/dev/null
+          -subj "/CN=${HY2_SNI}" -addext "subjectAltName=DNS:${HY2_SNI}" 2>/dev/null
     fi
     chmod 644 /etc/hysteria/server.crt
     chmod 640 /etc/hysteria/server.key
@@ -2128,12 +2158,10 @@ if [ "$MODE" = "3" ]; then
     URI_HOST="$SERVER_IP"
     [[ "$URI_HOST" == *:* && "$URI_HOST" != \[* ]] && URI_HOST="[${URI_HOST}]"
     HY2_PRE="${NODE_PREFIX:-Hy2-PortHopping}"
-    HY2_INSEC="0"
-    HY2_SCV="false"
-    if [ -z "$HY2_PIN" ]; then
-        HY2_INSEC="1"
-        HY2_SCV="true"
-    fi
+    HY2_SNI="${HY2_SNI:-addons.mozilla.org}"
+    # 自签证书需 insecure=1 / skip-cert-verify: true 跳过 CA 链校验，同时保留 pinSHA256 / fingerprint 严格锁定指纹
+    HY2_INSEC="1"
+    HY2_SCV="true"
     if [ "${CLIENT_COUNT:-1}" -le 1 ] && [ -z "${CLIENT_REMARKS:-}" ]; then
         HY2_AUTH_BLOCK="auth:
   type: password
@@ -2141,8 +2169,8 @@ if [ "$MODE" = "3" ]; then
         HY2_RAND_SUF=$(tr -dc 'a-z' </dev/urandom 2>/dev/null | head -c 8 || echo "default1")
         HY2_PASS_ENC=$(HY2_PASS="$HY2_PASS" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_PASS'], safe=''))")
         HY2_REM_ENC=$(HY2_REM="${HY2_PRE}-${HY2_RAND_SUF}" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_REM'], safe=''))")
-        HY2_LINK="hysteria2://${HY2_PASS_ENC}@${URI_HOST}:${LISTEN_PORT}?insecure=${HY2_INSEC}&sni=www.bing.com&pinSHA256=${HY2_PIN}&mport=20000-50000#${HY2_REM_ENC}"
-        printf '%s\n' "- {name: \"${HY2_PRE}-${HY2_RAND_SUF}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${HY2_PASS}\", ports: \"20000-50000\", sni: \"www.bing.com\", fingerprint: \"${HY2_PIN}\", skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
+        HY2_LINK="hysteria2://${HY2_PASS_ENC}@${URI_HOST}:${LISTEN_PORT}?insecure=${HY2_INSEC}&sni=${HY2_SNI}&pinSHA256=${HY2_PIN}&mport=20000-50000#${HY2_REM_ENC}"
+        printf '%s\n' "- {name: \"${HY2_PRE}-${HY2_RAND_SUF}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${HY2_PASS}\", ports: \"20000-50000\", sni: \"${HY2_SNI}\", fingerprint: \"${HY2_PIN}\", skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
     else
         HY2_AUTH_BLOCK="auth:
   type: userpass
@@ -2164,9 +2192,9 @@ ${OLD_UP}"
     ${_huser}: \"${_hpass}\""
             _hlabel="${HY2_PRE}-${_hsuf}"
             _hrem_enc=$(HY2_REM="$_hlabel" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_REM'], safe=''))")
-            _hlink="hysteria2://${_huser}:${_hpass}@${URI_HOST}:${LISTEN_PORT}?insecure=${HY2_INSEC}&sni=www.bing.com&pinSHA256=${HY2_PIN}&mport=20000-50000#${_hrem_enc}"
+            _hlink="hysteria2://${_huser}:${_hpass}@${URI_HOST}:${LISTEN_PORT}?insecure=${HY2_INSEC}&sni=${HY2_SNI}&pinSHA256=${HY2_PIN}&mport=20000-50000#${_hrem_enc}"
             printf "%s|%s\n" "$_hlabel" "$_hlink" >> "$HY2_LINKS_FILE"
-            printf '%s\n' "- {name: \"${_hlabel}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${_huser}:${_hpass}\", ports: \"20000-50000\", sni: \"www.bing.com\", fingerprint: \"${HY2_PIN}\", skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
+            printf '%s\n' "- {name: \"${_hlabel}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${_huser}:${_hpass}\", ports: \"20000-50000\", sni: \"${HY2_SNI}\", fingerprint: \"${HY2_PIN}\", skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
             if [ "$CLIENT_COUNT" -eq 1 ]; then
                 HY2_LINK="$_hlink"
             fi
@@ -2208,7 +2236,7 @@ ${ACL_CN_LINE}
 masquerade:
   type: proxy
   proxy:
-    url: https://www.bing.com/
+    url: https://${HY2_SNI}/
     rewriteHost: true
 ${OUTBOUND_BLOCK}
 EOF
