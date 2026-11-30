@@ -16,7 +16,7 @@
 
 set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
-trap 'rm -rf /tmp/setup_result.txt /tmp/xray-install' EXIT
+trap 'rm -rf /tmp/setup_result.txt /tmp/xray-install /tmp/xui_install.log' EXIT
 
 XUI_VERSION="v3.11.0"
 XRAY_VERSION="v26.11.9"
@@ -1495,10 +1495,11 @@ esac
 
 FRESH_XUI_PASS=""
 if [ ! -x /usr/local/x-ui/x-ui ]; then
-    XUI_INST_OUT=$(printf "n\n" | bash <(curl -fsSL https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh) "$XUI_VERSION" 2>&1 || true)
-    printf "%s\n" "$XUI_INST_OUT"
-    FRESH_XUI_PASS=$(printf "%s\n" "$XUI_INST_OUT" | sed 's/\x1b\[[0-9;]*m//g' | awk -F':' '/Password:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' || true)
-    unset XUI_INST_OUT
+    install -m 600 /dev/null /tmp/xui_install.log
+    # 实时流式输出安装进度，喂足多次 n 并加 300s 超时防上游交互或下载卡死
+    (printf 'n\nn\nn\nn\nn\n' | timeout 300 bash <(curl -fsSL --connect-timeout 15 --max-time 30 https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh) "$XUI_VERSION" 2>&1 || true) | tee /tmp/xui_install.log
+    FRESH_XUI_PASS=$(sed 's/\x1b\[[0-9;]*m//g' /tmp/xui_install.log | awk -F':' '/Password:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' || true)
+    rm -f /tmp/xui_install.log
 fi
 if [ ! -x /usr/local/x-ui/x-ui ]; then
     echo "[错误] 3x-ui 安装失败，未检测到 /usr/local/x-ui/x-ui！"
