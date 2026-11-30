@@ -53,6 +53,29 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 ![CatEacc vps-xray-runbook 无面板纯手搓 JSON 版终端界面](https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/xray_pure_menu.png)
 
+<details>
+<summary><b>系统不是 Debian / Ubuntu，或想重装干净系统？（第三方开源一键 DD 指引，仅限 KVM）</b></summary>
+
+若当前 VPS 为 CentOS / AlmaLinux / Rocky 或脏系统（Alpine 极低配小鸡可直接跑上方 `pure.sh`，无需重装），可使用开源社区维护的 [`bin456789/reinstall`](https://github.com/bin456789/reinstall) 一键重装为干净的 **Debian 12**（最推荐）或 **Ubuntu 24.04**：
+
+> **重要提醒**：
+> 1. **仅限 KVM / 独立服务器**，LXC / OpenVZ 容器切勿运行 DD 脚本（请直接在商家面板重装系统）。
+> 2. **会清空整块硬盘所有数据**，操作前请确认无重要文件。
+> 3. 执行 `reboot` 后等待约 5–10 分钟，用 `root` 与你设置的新密码重新登录 SSH，再运行本仓库脚本。
+
+```bash
+# 1. 下载重装脚本
+curl -O https://raw.githubusercontent.com/bin456789/reinstall/main/reinstall.sh || wget -O reinstall.sh $_
+
+# 2. 重装成 Debian 12（最推荐，把 你的新密码 换成强密码）
+bash reinstall.sh debian 12 --password '你的新密码' && reboot
+
+# 或重装成 Ubuntu 24.04
+bash reinstall.sh ubuntu 24.04 --password '你的新密码' && reboot
+```
+
+</details>
+
 ### 脚本核心模式速览（`setup.sh` 8 模式 / `pure.sh` 6 模式）
 
 * **方案 1：`VLESS + REALITY`（支持一键中转家宽）**
