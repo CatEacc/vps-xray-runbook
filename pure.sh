@@ -1329,7 +1329,7 @@ for r in old_rules:
         or (str(r.get("port", "")) == "25" and not r.get("ip") and not r.get("domain") and not r.get("protocol"))
     ):
         continue
-    if r.get("outboundTag") == "direct" and r.get("domain") == ["geosite:google"] and not r.get("ip") and not r.get("inboundTag"):
+    if r.get("outboundTag") == "direct" and r.get("domain") in (["geosite:google"], ["domain:dl.google.com", "domain:gvt1.com", "domain:gvt2.com"]) and not r.get("ip") and not r.get("inboundTag"):
         continue
     in_tags = r.get("inboundTag") or []
     if any(str(t).startswith("guard-") for t in in_tags):
@@ -1548,7 +1548,7 @@ base_rules = [
     {"type": "field", "outboundTag": "blocked", "port": "25"},
 ]
 if not has_relay_rule:
-    base_rules.append({"type": "field", "domain": ["geosite:google"], "outboundTag": "direct"})
+    base_rules.append({"type": "field", "domain": ["domain:dl.google.com", "domain:gvt1.com", "domain:gvt2.com"], "outboundTag": "direct"})
 base_rules.append({"type": "field", "outboundTag": "blocked", "ip": ["geoip:cn"]})
 cfg["routing"] = {
     "domainStrategy": "IPOnDemand",
