@@ -1996,7 +1996,7 @@ custom_rules = [
     and not (r.get('outboundTag') == 'blocked' and bool(r.get('ip')) and set(r['ip']) <= {'geoip:private', 'geoip:cn'} and not r.get('domain') and not r.get('port') and not r.get('network') and not r.get('protocol') and not r.get('inboundTag') and not r.get('user'))
     and not (r.get('outboundTag') == 'blocked' and r.get('protocol') == ['bittorrent'] and not r.get('ip') and not r.get('domain') and not r.get('port'))
     and not (r.get('outboundTag') == 'blocked' and str(r.get('port', '')) == '25' and not r.get('ip') and not r.get('domain') and not r.get('protocol'))
-    and not (r.get('outboundTag') == 'direct' and r.get('domain') == ['geosite:google'] and not r.get('ip') and not r.get('inboundTag') and not r.get('user'))
+    and not (r.get('outboundTag') == 'direct' and r.get('domain') in (['geosite:google'], ['domain:dl.google.com', 'domain:gvt1.com', 'domain:gvt2.com']) and not r.get('ip') and not r.get('inboundTag') and not r.get('user'))
     and not ((not locals().get('relay_reused_port')) and inbound_tag_for_relay and r.get('inboundTag') == [inbound_tag_for_relay] and str(r.get('outboundTag', '')).startswith('out-res'))
     and not (str(r.get('outboundTag', '')).startswith('out-res') and r.get('outboundTag') not in valid_out_tags)
 ]
@@ -2014,7 +2014,7 @@ base_rules = [
     {'type': 'field', 'outboundTag': 'blocked', 'port': '25'},
 ]
 if not has_relay_rule:
-    base_rules.append({'type': 'field', 'domain': ['geosite:google'], 'outboundTag': 'direct'})
+    base_rules.append({'type': 'field', 'domain': ['domain:dl.google.com', 'domain:gvt1.com', 'domain:gvt2.com'], 'outboundTag': 'direct'})
 base_rules.append({'type': 'field', 'outboundTag': 'blocked', 'ip': ['geoip:cn']})
 
 cfg.setdefault('routing', {})['domainStrategy'] = 'IPOnDemand'
