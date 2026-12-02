@@ -46,8 +46,8 @@ SCRIPT_VER=$(curl -fsSm 2 https://api.github.com/repos/CatEacc/vps-xray-runbook/
 SCRIPT_VER="${SCRIPT_VER:-v1.2.9}"
 
 print_cateacc_logo() {
-    local G1="${ESC}[38;5;46m" G2="${ESC}[38;5;82m" G3="${ESC}[38;5;154m" G4="${ESC}[38;5;226m"
-    local G5="${ESC}[38;5;220m" G6="${ESC}[38;5;208m" G7="${ESC}[38;5;199m"
+    local G1="${ESC}[38;5;50m" G2="${ESC}[38;5;39m" G3="${ESC}[38;5;99m" G4="${ESC}[38;5;135m"
+    local G5="${ESC}[38;5;205m" G6="${ESC}[38;5;203m" G7="${ESC}[38;5;208m"
     awk -v c1="$G1" -v c2="$G2" -v c3="$G3" -v c4="$G4" -v c5="$G5" -v c6="$G6" -v c7="$G7" -v rs="$R" -v bd="$B" '
     {
         line = $0
