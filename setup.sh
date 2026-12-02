@@ -895,7 +895,7 @@ if os.path.exists(db_path):
                     if net != 'xhttp':
                         safe_lb = (label or f'VLESS-{port}').replace('"', '\\"')
                         fl_y = f", flow: {flow}" if flow else ""
-                        print(f'    [Clash/Mihomo] - {{name: "{safe_lb}", type: vless, server: "{server_ip}", port: {port}, uuid: "{u}", udp: true, tls: true{fl_y}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}"}}, client-fingerprint: chrome}}')
+                        print(f'    [Clash/Mihomo] - {{name: "{safe_lb}", type: vless, server: "{server_ip}", port: {port}, uuid: "{u}", udp: true, tls: true{fl_y}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
                     print_qr(link)
                     found += 1
                 elif sec == 'tls':
@@ -1883,7 +1883,7 @@ elif mode == '1':
         if _st_act.get('network', net) != 'xhttp':
             safe_em = cl['email'].replace('"', '\\"')
             fl_y = f", flow: {cl.get('flow')}" if cl.get('flow') else ""
-            print(f'CLASH_YAML_ITEM={cl["email"]}|- {{name: "{safe_em}", type: vless, server: "{server_ip}", port: {port}, uuid: "{cl["id"]}", udp: true, tls: true{fl_y}, servername: "{_sni_act}", reality-opts: {{public-key: "{_pbk_act}", short-id: "{_sid_act}"}}, client-fingerprint: chrome}}')
+            print(f'CLASH_YAML_ITEM={cl["email"]}|- {{name: "{safe_em}", type: vless, server: "{server_ip}", port: {port}, uuid: "{cl["id"]}", udp: true, tls: true{fl_y}, servername: "{_sni_act}", reality-opts: {{public-key: "{_pbk_act}", short-id: "{_sid_act}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
             loon_nm = cl['email'].replace('=', '-').replace(',', '-')
             fl_l = f", flow={cl.get('flow')}" if cl.get('flow') else ""
             print(f'LOON_ITEM={cl["email"]}|{loon_nm} = VLESS, {server_ip}, {port}, "{cl["id"]}", transport=tcp{fl_l}, public-key="{_pbk_act}", short-id={_sid_act}, over-tls=true, sni={_sni_act}, tls-profile=chrome147, udp=true')

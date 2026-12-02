@@ -782,7 +782,7 @@ for inb in cfg.get("inbounds", []):
                 if url_net == "tcp":
                     safe_nm = cl_label.replace('"', '\\"')
                     fl_part = f", flow: {flow}" if flow else ""
-                    clash_line = f'- {{name: "{safe_nm}", type: vless, server: "{ip}", port: {port}, uuid: "{uid}", udp: true, tls: true{fl_part}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}"}}, client-fingerprint: chrome}}'
+                    clash_line = f'- {{name: "{safe_nm}", type: vless, server: "{ip}", port: {port}, uuid: "{uid}", udp: true, tls: true{fl_part}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}'
             elif sec == "tls":
                 host = st.get("tlsSettings", {}).get("serverName") or m_tag.get("host", "cf.example.com")
                 conn_host = host
@@ -1466,7 +1466,7 @@ elif mode == "1":
         share_items.append((c["email"], lnk))
         if not is_xhttp:
             safe_nm = c["email"].replace('"', '\\"')
-            clash_items.append((c["email"], f'- {{name: "{safe_nm}", type: vless, server: "{server_ip}", port: {port}, uuid: "{c["id"]}", udp: true, tls: true, flow: xtls-rprx-vision, servername: "{sni}", reality-opts: {{public-key: "{pub}", short-id: "{sid}"}}, client-fingerprint: chrome}}'))
+            clash_items.append((c["email"], f'- {{name: "{safe_nm}", type: vless, server: "{server_ip}", port: {port}, uuid: "{c["id"]}", udp: true, tls: true, flow: xtls-rprx-vision, servername: "{sni}", reality-opts: {{public-key: "{pub}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}'))
             loon_nm = c["email"].replace('=', '-').replace(',', '-')
             loon_items.append((c["email"], f'{loon_nm} = VLESS, {server_ip}, {port}, "{c["id"]}", transport=tcp, flow=xtls-rprx-vision, public-key="{pub}", short-id={sid}, over-tls=true, sni={sni}, tls-profile=chrome147, udp=true'))
     share_link = share_items[0][1] if len(share_items) == 1 else ""
