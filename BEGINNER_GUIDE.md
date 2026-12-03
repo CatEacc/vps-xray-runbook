@@ -23,13 +23,12 @@
 
 **不想装软件（Windows / Mac 自带终端）**：
 - **Windows**：按 `Win + X` -> 点 **「终端」** 或 **「Windows PowerShell」**（Mac 直接打开自带的 **「终端」**）。
-- 输入下面这行自带防卡死保活的命令并回车（把 `1.2.3.4` 换成你的 VPS IP；如果端口不是 22，在 `root@` 前面加 `-p 你的端口`）：
+- 输入下面这行命令并回车（把 `1.2.3.4` 换成你的 VPS IP；如果端口不是 22，在 `root@` 前面加 `-p 你的端口`）：
 
 ```bash
-ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o GSSAPIAuthentication=no root@1.2.3.4
+ssh root@1.2.3.4
 ```
 
-![第 0 步：Windows 终端连上 VPS 示意图](docs/images/guide_step1_ssh.png)
 
 > **新手最常卡住的 3 个瞬间**：
 > 1. 第一次连接会问 `Are you sure you want to continue connecting (yes/no)?`，完整输入 **`yes`** 回车。
@@ -59,7 +58,6 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 2. 协议形态输入 **`2`** 回车（选 `VLESS + raw + REALITY + Vision`，小火箭 / v2rayN / Clash 全客户端通吃）。
 3. 后面的「监听端口」「优选 SNI」「是否中转海外家宽」**全部直接按回车走默认**即可（脚本会自动按机房地区并发测速、做四重体检挑出最优伪装域名）。
 
-![第 1 步：运行 setup.sh 按 3 下键示意图](docs/images/guide_step2_install.png)
 
 > **Debian 12 实机运行 `setup.sh` 交互过程**：
 >
@@ -73,7 +71,6 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 跑完之后，屏幕上会清晰列出 **3 块核心信息**，对照下图看：
 
-![第 2 步：安装完成后的 3 个必看区域](docs/images/guide_step3_output.png)
 
 > **部署完成界面 & 终端二维码示例**：
 >
@@ -119,7 +116,6 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 正确打开方式非常简单，**左右两步并排操作**：
 
-![第 3 步：安全打开 3x-ui 面板示意图](docs/images/guide_step4_tunnel.png)
 
 1. **左边（本地电脑新开一个黑框终端）**：粘贴安装完成后给你的那行 `ssh -L ...` 命令，输入 VPS root 密码回车登录。**登录成功后，这个黑框窗口千万不要关闭，最小化放一边就行。**
 2. **右边（电脑浏览器）**：打开脚本给你的 `https://127.0.0.1:端口/随机路径/`。
