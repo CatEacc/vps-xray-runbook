@@ -19,20 +19,25 @@
 
 ## 第 0 步：在自己电脑连上 VPS（SSH 登录）
 
-**Windows 电脑**（无需下载任何第三方软件）：按 `Win + X` -> 点 **「终端」** 或 **「Windows PowerShell」**（Mac 电脑直接打开自带的 **「终端」**）。
+> **零基础强烈推荐（最不容易输错密码）**：直接下载图形化 SSH 工具 **Termius**（[termius.com](https://termius.com/)）或 **FinalShell**，点「新建主机 / SSH 连接」，把邮件里的 **IP、端口（默认 22）、用户名 `root`、密码** 填进输入框后点连接即可（能直接明文粘贴密码，完全不会踩黑框盲打的坑）。
 
-输入下面这行命令并回车（把 `1.2.3.4` 换成你的 VPS IP；如果端口不是 22，写成 `ssh -p 你的端口 root@1.2.3.4`）：
+**不想装软件（Windows / Mac 自带终端）**：
+- **Windows**：按 `Win + X` -> 点 **「终端」** 或 **「Windows PowerShell」**（Mac 直接打开自带的 **「终端」**）。
+- 输入下面这行自带防卡死保活的命令并回车（把 `1.2.3.4` 换成你的 VPS IP；如果端口不是 22，在 `root@` 前面加 `-p 你的端口`）：
 
 ```bash
-ssh root@1.2.3.4
+ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o GSSAPIAuthentication=no root@1.2.3.4
 ```
 
 ![第 0 步：Windows 终端连上 VPS 示意图](docs/images/guide_step1_ssh.png)
 
-> **新手最常卡住的两个瞬间**：
+> **新手最常卡住的 3 个瞬间**：
 > 1. 第一次连接会问 `Are you sure you want to continue connecting (yes/no)?`，完整输入 **`yes`** 回车。
-> 2. 提示输入 `password:` 时，**屏幕完全不会显示 `*` 号，光标也不会动——这不是键盘坏了！** 直接盲打完密码（或在黑框里点鼠标右键粘贴）后直接按回车，看到 `root@xxx:~#` 就成功了。
-> 3. 如果卡很久报 **`Connection timed out`**：去 [ping.pe](https://ping.pe) 测一下 `你的IP:22`，如果**海外全绿、国内全红**说明 IP 被墙了，在本地开代理（或用 FinalShell 挂本地代理）就能连上。
+> 2. 提示输入 `password:` 时，**屏幕完全不会显示 `*` 号，光标也不会动——这不是键盘坏了！** 从邮件里复制密码（注意别多复制空格），在黑框里**只点一次鼠标右键**粘贴后直接按回车（千万别以为没粘进去连点两次右键，连错多次会触发防爆破封掉你本地 IP）。看到 `root@xxx:~#` 就成功了。
+> 3. 如果报 **`Connection timed out`**（超时连不上）：
+>    - 先把电脑断开 Wi-Fi，改连 **手机 4G/5G 热点** 换个公网 IP 再试（排查是不是刚才密码输错触发了防爆破，或本地宽带连机房 22 端口抽风）；
+>    - 去 [ping.pe](https://ping.pe) 测一下 `你的IP:22`，如果**海外全绿、国内全红**说明 IP 被墙了，本地开一下代理再连；
+>    - **终极兜底**：直接登录主机商欢迎邮件里的控制面板（如 SolusVM），点 **「VNC / HTML5 Console」** 网页控制台直连服务器，那个不走 22 端口肯定能进。
 
 ---
 
@@ -76,11 +81,27 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 >
 > ![实机终端打印可直接扫码的二维码截图](docs/images/real_shot3_qr.png)
 
-- **区域 A（直接上网）**：拿出手机打开代理软件，直接扫描终端里打印出来的二维码（或复制那条 `vless://...` 链接导入），**到这一步就已经能直接连上外网了！**
-  - **iOS（苹果）**：Shadowrocket（小火箭）-> 点左上角扫码图标
-  - **Android（安卓）**：v2rayNG -> 点右上角 `+` -> 扫描二维码 / 从剪贴板导入
-  - **Windows（电脑）**：v2rayN -> 复制 `vless://` 链接 -> 回到软件主界面按 `Ctrl + V`
-  - **Mac（苹果电脑）**：v2rayN / Clash Verge Rev / Shadowrocket
+- **区域 A（下载正版软件 + 导入节点直接上网）**：拿出手机或电脑装好对应客户端（**请只从下面官方地址下载，切勿百度搜索防下到盗版木马**），扫描二维码或复制 `vless://` / `hysteria2://` 链接导入：
+  - **Windows（推荐 v2rayN）**：
+    1. 下载：[v2rayN 官方 Releases](https://github.com/2dust/v2rayN/releases) -> 选 `v2rayN-windows-64-SelfContained.zip` 下载并**完整解压** -> 双击 `v2rayN.exe`。
+    2. 导入：复制终端里的 `vless://...` 链接 -> 点一下 v2rayN 窗口按 **`Ctrl + V`** -> 选中导入的节点按**回车**设为当前活动服务器。
+    3. 开启上网：**最下面一栏把「系统代理」改为「自动配置系统代理」**（如果部分桌面软件/命令行也要走代理，可开启底部 **「启用 Tun」**）。
+  - **Android 安卓（推荐 v2rayNG）**：
+    1. 下载：[v2rayNG 官方 Releases](https://github.com/2dust/v2rayNG/releases) -> 选 `v2rayNG_x.x.x_arm64-v8a.apk` 安装。
+    2. 导入并开启：复制链接 -> 点右上角 **`+`** -> 选「从剪贴板导入」（或直接扫码）-> 点一下新节点选中 -> **点右下角「V」按钮启动**。
+  - **iPhone / iPad（推荐 Shadowrocket 小火箭）**：
+    1. 下载：App Store 登录**美区 / 外区 Apple ID** 购买正版 **Shadowrocket**（**务必更新到 App Store 最新版本**，老版本不兼容 Xray 新版后量子握手）。
+    2. 导入并开启：点左上角扫码（或复制链接后打开小火箭自动提示添加）-> 选中节点 -> **打开顶部连接开关** -> 确认「全局路由」为 **「配置」**。
+  - **macOS / Clash 用户**：可装 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev/releases)，配套模板见 [`CatEacc/vps-clash-runbook`](https://github.com/CatEacc/vps-clash-runbook)。
+- **（强烈推荐）一键导入 AI & 跨境防漏分流规则**（免手敲，屏蔽 QUIC/STUN 防漏真 IP、锁死 AI 全家桶与海外社媒、国内直连不浪费流量）：
+  - **v2rayN / v2rayNG**：进 `设置 -> 路由设置 -> 添加 -> 从订阅 Url 中导入规则`（域名解析策略选 `IPIfNonMatch`），粘贴：
+    ```text
+    https://raw.githubusercontent.com/CatEacc/vps-ip-check/main/rules/v2rayn_ai_antileak.json
+    ```
+  - **Shadowrocket（小火箭）**：进底部 `配置 -> 右上角 +` 粘贴下方链接下载 -> 点一下选中「使用配置」-> 返回首页确保「全局路由」选 **「配置」**：
+    ```text
+    https://raw.githubusercontent.com/CatEacc/vps-ip-check/main/rules/shadowrocket_ai_antileak.conf
+    ```
 - **区域 B（立刻保存密码）**：立刻把屏幕打印出来的 **3x-ui 面板初始账号和随机密码** 截图或记到备忘录（为保安全，脚本绝不把明文密码存进硬盘）。
 - **区域 C（面板地址）**：如果以后想在网页后台看流量或给朋友加账号，看下面第 3 步。
 
@@ -136,6 +157,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 | :--- | :--- | :--- |
 | **SSH / FinalShell 连不上，报 `Connection timed out` 或 `Connection closed by ... port 22`** | IP 被墙 / 输错密码太多次触发 `fail2ban` 封了自己家里 IP（同一电脑终端和 FinalShell 会一起被拦）/ 梯子套娃 / 安全组没放行 | 先关掉电脑梯子或连**手机 4G/5G 热点**换个 IP 试连；连上（或进商家后台 VNC）后运行 `fail2ban-client unban --all` 即可一键解封家里 IP；若 `ping.pe` 海外绿国内红则挂代理连 |
 | **直连 VLESS REALITY 晚高峰很卡、丢包严重** | 廉价普通机房（如 RackNerd）没有中国大陆回国优化线路，属于线路问题而非脚本问题 | 改用模式 **`[2]` Cloudflare CDN 优选**（自带实测企业级入口）或模式 **`[3]` Hysteria 2** |
+| **小火箭能导入、延迟测试（Ping）也通，但内外网都打不开** | 延迟测试只是 TCPing 端口，不代表 REALITY 握手成功；老版小火箭/旧指纹不兼容 Xray v26.x 后量子握手，叠加全局路由选了「代理」或导入了坏配置 | 1）先把小火箭升级到 App Store 最新版；2）全局路由改选「配置」并切回 `default.conf` 或上面第 2 步的防漏配置；3）节点编辑里把指纹改为 `chrome`（新版 Chrome 140+）或 `safari` |
+| **Clash / Mihomo 导入 REALITY 节点一直超时报 `REALITY authentication failed`** | Mihomo 默认关闭后量子握手，无法匹配 Xray v26.x + 后量子 SNI | 升级 Mihomo 内核到最新版，并在节点 `reality-opts:` 下添加 `support-x25519mlkem768: true` |
 | **节点测速超时、完全连不上** | 云厂商安全组没放行 `443`（或你选的端口）/ 节点地址误填了 `localhost` | 检查 AWS/阿里云/甲骨文后台安全组放行对应 TCP 端口；检查客户端里服务器地址是不是 VPS 真实公网 IP |
 | **测速有延迟，但所有网页都打不开** | CF 端口改成了非白名单端口 / CF SSL 模式没选 `Full` / 换优选时把 SNI 也改了 | 端口改回 `2053` 或 `443`；CF 后台 SSL 选 `Full`；客户端确认 SNI 和 Host 填的是你自己的域名 |
 | **手机流量（4G/5G）能用，连家里移动宽带能搜谷歌但点不开结果** | 中国移动宽带 IPv6 丢包，或客户端分流规则没覆盖/DNS 污染 | 先把代理软件切 **「全局模式」** 测试；并在代理软件设置里 **关闭 IPv6**（或关闭路由器 IPv6） |
