@@ -18,15 +18,16 @@
   <a href="#避坑对照为什么不建议照搬网上野生教程--模板"><b>避坑对照</b></a> ·
   <a href="https://github.com/CatEacc/vps-singbox-runbook">sing-box 版</a> ·
   <a href="https://github.com/CatEacc/vps-clash-runbook">Clash 客户端</a> ·
-  <a href="https://github.com/CatEacc/vps-linux-tuning">Linux 内核调优</a>
+  <a href="https://github.com/CatEacc/vps-linux-tuning">Linux 内核调优</a> ·
+  <a href="https://github.com/CatEacc/vps-ip-check">IP 体检与防泄漏规则</a>
 </p>
 
-<sub><b>生产级 Xray-core & 3x-ui 一键部署与底层调优套件</b> — 提供 <code>setup.sh</code>（3x-ui 可视化面板）与 <code>pure.sh</code>（无面板纯 JSON · 兼容 Debian/Ubuntu 与 Alpine OpenRC）双脚本；支持同端口 1-50 多客户、第三方 SOCKS5/HTTP 住宅代理按用户分流、9 大地区非 CF SNI 四重体检、REALITY 防偷回落、CF 实测优选、Hy2 <code>pinSHA256</code> 与 Clash/Mihomo YAML 导出</sub>
+<sub><b>生产级 Xray-core & 3x-ui 一键部署与底层调优套件</b> — 提供 <code>setup.sh</code>（3x-ui 可视化面板）与 <code>pure.sh</code>（无面板纯 JSON · 兼容 Debian/Ubuntu 与 Alpine OpenRC）双脚本；支持同端口 1-50 多客户、第三方 SOCKS5/HTTP 住宅代理按用户分流、9 大地区非 CF SNI 四重体检、REALITY 防偷回落、CF 实测优选、Hy2 端口跳跃 + 可选 Salamander 混淆（<code>pinSHA256</code>）与 Clash/Mihomo YAML 导出</sub>
 
 </div>
 
 > - **纯开源零遥测承诺**：100% 明文 Shell + Python 源码可审计，不拉取任何第三方闭源面板/二进制；密码与密钥均在本机随机生成，不留明文密码文件，面板默认锁死 `127.0.0.1` 仅允许 SSH 隧道访问。
-> - **新手零基础直达**：[**纯小白 5 分钟图文保姆教程（含 8 张步骤图 / SSH 登录 / 扫码 / 3x-ui 隧道 / CF 优选 / 报错对照表）-> 点这里看**](BEGINNER_GUIDE.md)
+> - **新手零基础直达**：[**纯小白 5 分钟图文保姆教程（含 10 张步骤图 / SSH 登录 / 官方客户端下载 / 防泄漏规则 / 3x-ui 隧道 / CF 优选 / 报错对照表）-> 点这里看**](BEGINNER_GUIDE.md)
 > - **双层安全基线**：默认主机 `nftables` + 代理路由双层封禁出站 `TCP 25`（防发信拖黑 IP），内置按物理内存三档自适应防 OOM 缓冲、BBR + FQ 与 LXC/Docker 容器兼容容错。
 
 ---
