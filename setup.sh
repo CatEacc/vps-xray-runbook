@@ -839,7 +839,24 @@ case "$MODE" in
         mkdir -p /run/sshd 2>/dev/null || true
         SSH_PORT_SHOW=$( (sshd -T 2>/dev/null || true) | awk '$1=="port"{print $2; exit}' )
         SSH_PORT_SHOW="${SSH_PORT_SHOW:-22}"
-        SERVER_IP="$SERVER_IP" SSH_PORT_SHOW="$SSH_PORT_SHOW" python3 - << 'EXPPY'
+        SERVER_IPV6=$(curl -6fsSm 3 https://api6.ipify.org 2>/dev/null || curl -6fsSm 3 https://ipv6.icanhazip.com 2>/dev/null || true)
+        SERVER_IPV6=$(printf "%s" "$SERVER_IPV6" | tr -d '[:space:]')
+        if [[ ! "$SERVER_IPV6" =~ ^[0-9a-fA-F:]+$ ]] || [[ "$SERVER_IPV6" != *:* ]]; then
+            SERVER_IPV6=""
+        fi
+        EXPORT_V6="n"
+        if [ -n "$SERVER_IPV6" ] && [[ "$SERVER_IP" != *:* ]]; then
+            printf "  ${CYAN}检测到本机为 IPv4 + IPv6 双栈环境${R} (IPv4: ${SERVER_IP} | IPv6: ${SERVER_IPV6})\n"
+            printf "  ${YELLOW}[风险提示]${R} 多数机房 IPv6 段较脏且易绕路；使用 Claude / OpenAI 等 AI 时，\n"
+            printf "             若客户端未做好分流或未关本地 v6，极易暴露真实/机房 v6 触发风控封号。\n"
+            printf "             （本脚本服务端出站已锁死 IPv4，v6 仅建议作为 v4 被墙或校园网时的备用入口）\n"
+            printf "  ${GREEN}[1]${R} 仅导出 IPv4 节点（推荐默认 · 最稳防 AI 暴露）\n"
+            printf "  ${YELLOW}[2]${R} 双栈同端口导出（同时输出 IPv4 + IPv6 备用入口链接与 Clash YAML）\n"
+            read -rp "$(printf "  ${YELLOW}请选择导出方式 [1-2] (回车默认 1): ${R}")" _exp_v6_choice
+            [ "$_exp_v6_choice" = "2" ] && EXPORT_V6="y"
+            echo ""
+        fi
+        SERVER_IP="$SERVER_IP" SERVER_IPV6="$SERVER_IPV6" EXPORT_V6="$EXPORT_V6" SSH_PORT_SHOW="$SSH_PORT_SHOW" python3 - << 'EXPPY'
 import sqlite3, json, os, subprocess, urllib.parse, base64, shutil
 
 def print_qr(url):
@@ -850,6 +867,8 @@ def print_qr(url):
             pass
 
 server_ip = os.environ.get('SERVER_IP', 'YOUR_SERVER_IP')
+server_ipv6 = os.environ.get('SERVER_IPV6', '').strip()
+export_v6 = (os.environ.get('EXPORT_V6', 'n').lower() == 'y' and bool(server_ipv6) and ':' not in server_ip)
 uri_ip = f"[{server_ip}]" if ":" in server_ip and not server_ip.startswith("[") else server_ip
 ssh_port = os.environ.get('SSH_PORT_SHOW', '22')
 db_path = '/etc/x-ui/x-ui.db'
@@ -901,6 +920,11 @@ if os.path.exists(db_path):
                         fl_y = f", flow: {flow}" if flow else ""
                         print(f'    [Clash/Mihomo] - {{name: "{safe_lb}", type: vless, server: "{server_ip}", port: {port}, uuid: "{u}", udp: true, tls: true{fl_y}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
                     print_qr(link)
+                    if export_v6:
+                        link_v6 = link.replace(f"@{uri_ip}:{port}?", f"@[{server_ipv6}]:{port}?", 1) + "-v6%E5%A4%87%E7%94%A8%E5%85%A5%E5%8F%A3"
+                        print(f"  [{label}-v6备用入口] {link_v6}")
+                        if net != 'xhttp':
+                            print(f'    [Clash/Mihomo] - {{name: "{safe_lb}-v6备用入口", type: vless, server: "{server_ipv6}", port: {port}, uuid: "{u}", udp: true, tls: true{fl_y}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
                     found += 1
                 elif sec == 'tls':
                     sni = st.get('tlsSettings', {}).get('serverName', server_ip)
@@ -986,6 +1010,10 @@ if os.path.exists('/etc/hysteria/config.yaml'):
         fp_part = f', fingerprint: "{pin}"' if pin else ''
         print(f'    [Clash/Mihomo] - {{name: "Hysteria2-PortHopping", type: hysteria2, server: "{server_ip}", port: {hy_port}, password: "{hy_pass}", ports: "20000-50000", sni: "{hy_sni}"{fp_part}{obfs_clash}, skip-cert-verify: true}}')
         print_qr(hy_url)
+        if export_v6:
+            hy_url_v6 = hy_url.replace(f"@{uri_ip}:{hy_port}?", f"@[{server_ipv6}]:{hy_port}?", 1) + "-v6%E5%A4%87%E7%94%A8%E5%85%A5%E5%8F%A3"
+            print(f"  [Hysteria2-v6备用入口] {hy_url_v6}")
+            print(f'    [Clash/Mihomo] - {{name: "Hysteria2-PortHopping-v6备用入口", type: hysteria2, server: "{server_ipv6}", port: {hy_port}, password: "{hy_pass}", ports: "20000-50000", sni: "{hy_sni}"{fp_part}{obfs_clash}, skip-cert-verify: true}}')
         found += 1
 
 if not found:
