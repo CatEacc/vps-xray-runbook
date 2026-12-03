@@ -63,7 +63,7 @@ DIM="${ESC}[38;5;245m"
 NC="${R}"
 
 SCRIPT_VER=$(curl -fsSm 2 https://api.github.com/repos/CatEacc/vps-xray-runbook/releases/latest 2>/dev/null | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n 1 | cut -d'"' -f4 || true)
-SCRIPT_VER="${SCRIPT_VER:-v1.3.0}"
+SCRIPT_VER="${SCRIPT_VER:-v1.3.1}"
 
 print_cateacc_logo() {
     G1="${ESC}[38;5;50m"
@@ -154,7 +154,7 @@ if [ -z "$MODE" ]; then
     printf "      ${DIM}对齐 Project X 规范 (XHTTP / raw+Vision)，回车默认 443 可自选端口${R}\n"
     printf "  ${GREEN}[2]${R} ${WHITE}Cloudflare CDN 优选${R} ${YELLOW}· VLESS + XHTTP + TLS${R}\n"
     printf "      ${DIM}隐藏源站真实 IP、晚高峰兜底，回车默认 2053 可自选回源端口${R}\n"
-    printf "  ${GREEN}[3]${R} ${WHITE}Hysteria 2 + 端口跳跃${R} ${PINK}· UDP 20000-50000 · 可选中转家宽${R}\n"
+    printf "  ${GREEN}[3]${R} ${WHITE}Hysteria 2 + 端口跳跃${R} ${PINK}· UDP 20000-50000 · 可选火蜥蜴混淆 / 中转家宽${R}\n"
     printf "      ${DIM}精品线 QUIC BBR / 廉价线 Brutal，默认 UDP 8443 错开 TCP 443${R}\n"
     printf "  ${GREEN}[4]${R} ${WHITE}纯系统底层内核调优模式${R} ${ORANGE}· 零代理面板${R}\n"
     printf "      ${DIM}仅部署 BBR / 按内存分档缓冲 / 1GB Swap / MPTCP 防护 / 默认封 TCP 25 / Fail2ban${R}\n"
@@ -173,6 +173,7 @@ REALITY_SNI="addons.mozilla.org"
 CF_DOMAIN="cf.example.com"
 CF_OPT_HOST="www.visa.com.hk"
 HY2_BRUTAL="n"
+HY2_OBFS="n"
 ENABLE_RELAY="n"
 RES_IP=""
 RES_PORT=""
@@ -777,6 +778,9 @@ case "$MODE" in
         printf "  ${GREEN}-> 已选定 Hysteria 2 伪装 SNI:${R} ${WHITE}%s${R}\n" "$HY2_SNI"
         read -rp "$(printf "  ${YELLOW}是否为廉价高丢包线路开启 Brutal？(CN2/9929 精品线强烈选 n) [y/N]: ${R}")" HY2_BRUTAL
         HY2_BRUTAL="${HY2_BRUTAL:-n}"
+        printf "  ${CYAN}提示：标准 HTTP/3 (QUIC) + 端口跳跃已足够隐蔽；仅当确认当地运营商专门封禁 QUIC 握手时再开启火蜥蜴混淆（开启后变为随机乱码 UDP，部分宽带可能反而触发 UDP QoS 限速）。${R}\n"
+        read -rp "$(printf "  ${YELLOW}是否开启火蜥蜴混淆 (obfs: salamander)？(常规线路建议直接回车选 n) [y/N]: ${R}")" HY2_OBFS
+        HY2_OBFS="${HY2_OBFS:-n}"
         prompt_multi_clients "Hy2-PortHopping"
         read -rp "$(printf "  ${YELLOW}是否一键中转到后端家宽 / 住宅代理？[y/N]: ${R}")" ENABLE_RELAY
         ENABLE_RELAY="${ENABLE_RELAY:-n}"
@@ -936,13 +940,21 @@ else:
 if os.path.exists('/etc/hysteria/config.yaml'):
     hy_port = '8443'
     hy_pass = ''
+    hy_obfs_pass = ''
     hy_sni = ''
+    section = ''
     for line in open('/etc/hysteria/config.yaml', encoding='utf-8', errors='ignore'):
+        if line and not line[0].isspace():
+            section = line.split(':', 1)[0].strip()
         ls = line.strip()
         if ls.startswith('listen:'):
             hy_port = ls.split('#', 1)[0].rsplit(':', 1)[-1].strip().strip('"').strip("'")
         elif ls.startswith('password:'):
-            hy_pass = ls.split('#', 1)[0].split(':', 1)[1].strip().strip('"').strip("'")
+            val = ls.split('#', 1)[0].split(':', 1)[1].strip().strip('"').strip("'")
+            if section == 'obfs':
+                hy_obfs_pass = val
+            elif section == 'auth' and not hy_pass:
+                hy_pass = val
         elif ls.startswith('url:') and '://' in ls:
             hy_sni = ls.split('://', 1)[1].split('/', 1)[0].strip().strip('"').strip("'")
     pin = ''
@@ -967,10 +979,12 @@ if os.path.exists('/etc/hysteria/config.yaml'):
     hy_sni = hy_sni or 'addons.mozilla.org'
     if hy_pass:
         # 自签证书需 insecure=1 / skip-cert-verify: true 跳过 CA 链校验，同时保留 pinSHA256 / fingerprint 严格锁定指纹
-        hy_url = f"hysteria2://{urllib.parse.quote(hy_pass, safe='')}@{uri_ip}:{hy_port}?insecure=1&sni={hy_sni}&pinSHA256={pin}&mport=20000-50000#Hysteria2-PortHopping"
+        obfs_q = f"&obfs=salamander&obfs-password={urllib.parse.quote(hy_obfs_pass, safe='')}" if hy_obfs_pass else ""
+        obfs_clash = f', obfs: salamander, obfs-password: "{hy_obfs_pass}"' if hy_obfs_pass else ""
+        hy_url = f"hysteria2://{urllib.parse.quote(hy_pass, safe='')}@{uri_ip}:{hy_port}?insecure=1&sni={hy_sni}&pinSHA256={pin}&mport=20000-50000{obfs_q}#Hysteria2-PortHopping"
         print(f"  [Hysteria2] {hy_url}")
         fp_part = f', fingerprint: "{pin}"' if pin else ''
-        print(f'    [Clash/Mihomo] - {{name: "Hysteria2-PortHopping", type: hysteria2, server: "{server_ip}", port: {hy_port}, password: "{hy_pass}", ports: "20000-50000", sni: "{hy_sni}"{fp_part}, skip-cert-verify: true}}')
+        print(f'    [Clash/Mihomo] - {{name: "Hysteria2-PortHopping", type: hysteria2, server: "{server_ip}", port: {hy_port}, password: "{hy_pass}", ports: "20000-50000", sni: "{hy_sni}"{fp_part}{obfs_clash}, skip-cert-verify: true}}')
         print_qr(hy_url)
         found += 1
 
@@ -2120,8 +2134,10 @@ fi
 HY2_LINK=""
 if [ "$MODE" = "3" ]; then
     HY2_PASS=""
+    HY2_OBFS_PASS=""
     if [ -f /etc/hysteria/config.yaml ]; then
-        HY2_PASS=$(awk '/^[[:space:]]*password:[[:space:]]*/ {sub(/^[[:space:]]*password:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); print; exit}' /etc/hysteria/config.yaml | tr -d '\r\n' | sed 's/^["'\'']//; s/["'\'']$//' || true)
+        HY2_PASS=$(awk '/^auth:/{s="auth";next} /^[^ ]/{s=""} s=="auth" && /^[[:space:]]*password:[[:space:]]*/ {sub(/^[[:space:]]*password:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); print; exit}' /etc/hysteria/config.yaml | tr -d '\r\n' | sed 's/^["'\'']//; s/["'\'']$//' || true)
+        HY2_OBFS_PASS=$(awk '/^obfs:/{s="obfs";next} /^[^ ]/{s=""} s=="obfs" && /^[[:space:]]*password:[[:space:]]*/ {sub(/^[[:space:]]*password:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); print; exit}' /etc/hysteria/config.yaml | tr -d '\r\n' | sed 's/^["'\'']//; s/["'\'']$//' || true)
     fi
     if ! command -v hysteria >/dev/null 2>&1; then
         bash <(curl -fsSL https://get.hy2.sh/)
@@ -2175,6 +2191,19 @@ if [ "$MODE" = "3" ]; then
     # 自签证书需 insecure=1 / skip-cert-verify: true 跳过 CA 链校验，同时保留 pinSHA256 / fingerprint 严格锁定指纹
     HY2_INSEC="1"
     HY2_SCV="true"
+    HY2_OBFS_BLOCK=""
+    HY2_OBFS_Q=""
+    HY2_OBFS_CLASH=""
+    if [[ "${HY2_OBFS:-n}" =~ ^[Yy]$ ]]; then
+        HY2_OBFS_PASS="${HY2_OBFS_PASS:-$(openssl rand -base64 24 | tr -dc 'a-zA-Z0-9' | head -c 24)}"
+        HY2_OBFS_ENC=$(HY2_OBFS_PASS="$HY2_OBFS_PASS" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_OBFS_PASS'], safe=''))")
+        HY2_OBFS_Q="&obfs=salamander&obfs-password=${HY2_OBFS_ENC}"
+        HY2_OBFS_CLASH=", obfs: salamander, obfs-password: \"${HY2_OBFS_PASS}\""
+        HY2_OBFS_BLOCK="obfs:
+  type: salamander
+  salamander:
+    password: \"${HY2_OBFS_PASS}\""
+    fi
     if [ "${CLIENT_COUNT:-1}" -le 1 ] && [ -z "${CLIENT_REMARKS:-}" ]; then
         HY2_AUTH_BLOCK="auth:
   type: password
@@ -2182,8 +2211,8 @@ if [ "$MODE" = "3" ]; then
         HY2_RAND_SUF=$(tr -dc 'a-z' </dev/urandom 2>/dev/null | head -c 8 || echo "default1")
         HY2_PASS_ENC=$(HY2_PASS="$HY2_PASS" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_PASS'], safe=''))")
         HY2_REM_ENC=$(HY2_REM="${HY2_PRE}-${HY2_RAND_SUF}" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_REM'], safe=''))")
-        HY2_LINK="hysteria2://${HY2_PASS_ENC}@${URI_HOST}:${LISTEN_PORT}?insecure=${HY2_INSEC}&sni=${HY2_SNI}&pinSHA256=${HY2_PIN}&mport=20000-50000#${HY2_REM_ENC}"
-        printf '%s\n' "- {name: \"${HY2_PRE}-${HY2_RAND_SUF}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${HY2_PASS}\", ports: \"20000-50000\", sni: \"${HY2_SNI}\", fingerprint: \"${HY2_PIN}\", skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
+        HY2_LINK="hysteria2://${HY2_PASS_ENC}@${URI_HOST}:${LISTEN_PORT}?insecure=${HY2_INSEC}&sni=${HY2_SNI}&pinSHA256=${HY2_PIN}&mport=20000-50000${HY2_OBFS_Q}#${HY2_REM_ENC}"
+        printf '%s\n' "- {name: \"${HY2_PRE}-${HY2_RAND_SUF}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${HY2_PASS}\", ports: \"20000-50000\", sni: \"${HY2_SNI}\", fingerprint: \"${HY2_PIN}\"${HY2_OBFS_CLASH}, skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
     else
         HY2_AUTH_BLOCK="auth:
   type: userpass
@@ -2205,9 +2234,9 @@ ${OLD_UP}"
     ${_huser}: \"${_hpass}\""
             _hlabel="${HY2_PRE}-${_hsuf}"
             _hrem_enc=$(HY2_REM="$_hlabel" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_REM'], safe=''))")
-            _hlink="hysteria2://${_huser}:${_hpass}@${URI_HOST}:${LISTEN_PORT}?insecure=${HY2_INSEC}&sni=${HY2_SNI}&pinSHA256=${HY2_PIN}&mport=20000-50000#${_hrem_enc}"
+            _hlink="hysteria2://${_huser}:${_hpass}@${URI_HOST}:${LISTEN_PORT}?insecure=${HY2_INSEC}&sni=${HY2_SNI}&pinSHA256=${HY2_PIN}&mport=20000-50000${HY2_OBFS_Q}#${_hrem_enc}"
             printf "%s|%s\n" "$_hlabel" "$_hlink" >> "$HY2_LINKS_FILE"
-            printf '%s\n' "- {name: \"${_hlabel}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${_huser}:${_hpass}\", ports: \"20000-50000\", sni: \"${HY2_SNI}\", fingerprint: \"${HY2_PIN}\", skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
+            printf '%s\n' "- {name: \"${_hlabel}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${_huser}:${_hpass}\", ports: \"20000-50000\", sni: \"${HY2_SNI}\", fingerprint: \"${HY2_PIN}\"${HY2_OBFS_CLASH}, skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
             if [ "$CLIENT_COUNT" -eq 1 ]; then
                 HY2_LINK="$_hlink"
             fi
@@ -2232,6 +2261,7 @@ tls:
   cert: /etc/hysteria/server.crt
   key: /etc/hysteria/server.key
 ${HY2_AUTH_BLOCK}
+${HY2_OBFS_BLOCK}
 acl:
 ${ACL_GEOIP_LINE}
   inline:

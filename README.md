@@ -84,7 +84,7 @@ bash reinstall.sh ubuntu 24.04 --password '你的新密码' && reboot
   * 内置**家宽与住宅代理联动 + 同端口批量多客户（1-50）**：支持自定义节点前缀与客户备注、已有端口安全追加绝不覆盖老客户；支持自建 `SS-2022` 家宽落地（可粘贴 `ss://` 自动解析或 SSH 远程全自动部署）及**第三方静态住宅代理（SOCKS5 / HTTP）按用户精准分流**；部署与只读导出均自动附带 **Clash / Mihomo 单行 YAML**；面板锁死 `127.0.0.1` 并自动写入 `externalProxy` 防扫出 `localhost`。
 * **方案 2：`Cloudflare CDN 优选`（`VLESS + XHTTP + TLS`）**
   * 默认端口 `2053`（回车即用，支持自定义其他 CF HTTPS 回源端口），内置 6 选 1 实测优选入口并自动输出免改加速链接与二维码。
-* **方案 3：`Hysteria 2`（含 `20000-50000` 端口跳跃，支持一键中转家宽与 `pinSHA256` 证书锁定）**
+* **方案 3：`Hysteria 2`（含 `20000-50000` 端口跳跃、可选火蜥蜴混淆 `obfs: salamander`、支持一键中转家宽与 `pinSHA256` 证书锁定）**
   * 按线路可选标准 **QUIC BBR**（精品优化线）或 **Brutal**（廉价高丢包线）；伪装域名默认自动沿用本机 VLESS REALITY SNI（亦支持自定义），自签证书输出 `insecure=1` + `pinSHA256`（Clash YAML 同步输出 `fingerprint` 与 `skip-cert-verify: true` 跳过 CA 链校验并锁定指纹）；若同机已跑 `TCP 443 REALITY`，默认错开至 `UDP 8443` 监听。
 * **方案 4：`纯系统底层内核调优模式`**
   * 仅部署 BBR / 按内存分档网络缓冲区 / 1GB Swap / MPTCP 防护 / Fail2ban / Chrony 对时 / Journald 50M 收敛，不安装任何代理面板。
