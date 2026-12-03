@@ -709,7 +709,24 @@ case "$MODE" in
         echo "=================================================================="
         echo "  本机纯原生 Xray-core 节点链接导出（纯只读）"
         echo "=================================================================="
-        SERVER_IP="$SERVER_IP" XRAY_CFG="$XRAY_CFG" XRAY_BIN="$XRAY_BIN" python3 - << 'EXPPY'
+        SERVER_IPV6=$(curl -6fsSm 3 https://api6.ipify.org 2>/dev/null || curl -6fsSm 3 https://ipv6.icanhazip.com 2>/dev/null || true)
+        SERVER_IPV6=$(printf "%s" "$SERVER_IPV6" | tr -d '[:space:]')
+        if [[ ! "$SERVER_IPV6" =~ ^[0-9a-fA-F:]+$ ]] || [[ "$SERVER_IPV6" != *:* ]]; then
+            SERVER_IPV6=""
+        fi
+        EXPORT_V6="n"
+        if [ -n "$SERVER_IPV6" ] && [[ "$SERVER_IP" != *:* ]]; then
+            printf "  ${CYAN}检测到本机为 IPv4 + IPv6 双栈环境${R} (IPv4: ${SERVER_IP} | IPv6: ${SERVER_IPV6})\n"
+            printf "  ${YELLOW}[风险提示]${R} 多数机房 IPv6 段较脏且易绕路；使用 Claude / OpenAI 等 AI 时，\n"
+            printf "             若客户端未做好分流或未关本地 v6，极易暴露真实/机房 v6 触发风控封号。\n"
+            printf "             （本脚本服务端出站已锁死 IPv4，v6 仅建议作为 v4 被墙或校园网时的备用入口）\n"
+            printf "  ${GREEN}[1]${R} 仅导出 IPv4 节点（推荐默认 · 最稳防 AI 暴露）\n"
+            printf "  ${YELLOW}[2]${R} 双栈同端口导出（同时输出 IPv4 + IPv6 备用入口链接与 Clash YAML）\n"
+            read -rp "$(printf "  ${YELLOW}请选择导出方式 [1-2] (回车默认 1): ${R}")" _exp_v6_choice
+            [ "$_exp_v6_choice" = "2" ] && EXPORT_V6="y"
+            echo ""
+        fi
+        SERVER_IP="$SERVER_IP" SERVER_IPV6="$SERVER_IPV6" EXPORT_V6="$EXPORT_V6" XRAY_CFG="$XRAY_CFG" XRAY_BIN="$XRAY_BIN" python3 - << 'EXPPY'
 import os, json, base64, urllib.parse, subprocess, shutil
 
 def print_qr(url):
@@ -722,6 +739,8 @@ def print_qr(url):
 cfg_path = os.environ["XRAY_CFG"]
 xray_bin = os.environ.get("XRAY_BIN", "/usr/local/bin/xray")
 ip = os.environ["SERVER_IP"]
+server_ipv6 = os.environ.get("SERVER_IPV6", "").strip()
+export_v6 = (os.environ.get("EXPORT_V6", "n").lower() == "y" and bool(server_ipv6) and ":" not in ip)
 uri_ip = f"[{ip}]" if ":" in ip and not ip.startswith("[") else ip
 if not os.path.exists(cfg_path):
     print(f"  未找到 {cfg_path}")
@@ -797,6 +816,12 @@ for inb in cfg.get("inbounds", []):
             if clash_line:
                 print(f"    [Clash/Mihomo] {clash_line}")
             print_qr(link)
+            if export_v6 and sec == "reality":
+                link_v6 = link.replace(f"@{uri_ip}:{port}?", f"@[{server_ipv6}]:{port}?", 1) + "-v6%E5%A4%87%E7%94%A8%E5%85%A5%E5%8F%A3"
+                print(f"  [{cl_label}-v6备用入口] {link_v6}")
+                if clash_line:
+                    clash_v6 = clash_line.replace(f'name: "{safe_nm}"', f'name: "{safe_nm}-v6备用入口"', 1).replace(f'server: "{ip}"', f'server: "{server_ipv6}"', 1)
+                    print(f"    [Clash/Mihomo] {clash_v6}")
             found += 1
     elif proto == "shadowsocks":
         method = s.get("method", "2022-blake3-aes-256-gcm")
