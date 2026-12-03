@@ -83,12 +83,17 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 - **区域 A（下载正版软件 + 导入节点直接上网）**：拿出手机或电脑装好对应客户端（**请只从下面官方地址下载，切勿百度搜索防下到盗版木马**），扫描二维码或复制 `vless://` / `hysteria2://` 链接导入：
   - **Windows（推荐 v2rayN）**：
-    1. 下载：[v2rayN 官方 Releases](https://github.com/2dust/v2rayN/releases) -> 选 `v2rayN-windows-64-SelfContained.zip` 下载并**完整解压** -> 双击 `v2rayN.exe`。
+    1. 下载：[v2rayN 官方 Releases](https://github.com/2dust/v2rayN/releases) -> 展开底部的 **Assets**，选 **`v2rayN-windows-64.zip`**（约 161 MB，自带运行环境；Mac M 系列芯片选 `v2rayN-macos-arm64.dmg`）下载并**完整解压** -> 双击 `v2rayN.exe`。
     2. 导入：复制终端里的 `vless://...` 链接 -> 点一下 v2rayN 窗口按 **`Ctrl + V`** -> 选中导入的节点按**回车**设为当前活动服务器。
     3. 开启上网：**最下面一栏把「系统代理」改为「自动配置系统代理」**（如果部分桌面软件/命令行也要走代理，可开启底部 **「启用 Tun」**）。
+
+    ![v2rayN 官方下载版本红框指引](docs/images/guide_dl_v2rayn.png)
+
   - **Android 安卓（推荐 v2rayNG）**：
-    1. 下载：[v2rayNG 官方 Releases](https://github.com/2dust/v2rayNG/releases) -> 选 `v2rayNG_x.x.x_arm64-v8a.apk` 安装。
+    1. 下载：[v2rayNG 官方 Releases](https://github.com/2dust/v2rayNG/releases) -> 展开 **Assets**，绝大多数安卓手机选 **`v2rayNG_x.x.x_arm64-v8a.apk`**（老机型装不上再选 `universal.apk`）。
     2. 导入并开启：复制链接 -> 点右上角 **`+`** -> 选「从剪贴板导入」（或直接扫码）-> 点一下新节点选中 -> **点右下角「V」按钮启动**。
+
+    ![v2rayNG 官方下载版本红框指引](docs/images/guide_dl_v2rayng.png)
   - **iPhone / iPad（推荐 Shadowrocket 小火箭）**：
     1. 下载：App Store 登录**美区 / 外区 Apple ID** 购买正版 **Shadowrocket**（**务必更新到 App Store 最新版本**，老版本不兼容 Xray 新版后量子握手）。
     2. 导入并开启：点左上角扫码（或复制链接后打开小火箭自动提示添加）-> 选中节点 -> **打开顶部连接开关** -> 确认「全局路由」为 **「配置」**。
