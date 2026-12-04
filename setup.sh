@@ -51,7 +51,7 @@ MPTCP_STAT=$(sysctl -n net.mptcp.enabled 2>/dev/null || echo "0")
 ESC="$(printf '\033')"
 R="${ESC}[0m"
 B="${ESC}[1m"
-SKY="${ESC}[38;5;39m"
+SKY="${ESC}[38;5;117m"
 CYAN="${ESC}[38;5;51m"
 GREEN="${ESC}[38;5;46m"
 YELLOW="${ESC}[38;5;220m"
@@ -67,12 +67,12 @@ SCRIPT_VER="${SCRIPT_VER:-v1.3.3}"
 
 print_cateacc_logo() {
     G1="${ESC}[38;5;50m"
-    G2="${ESC}[38;5;39m"
-    G3="${ESC}[38;5;99m"
-    G4="${ESC}[38;5;135m"
-    G5="${ESC}[38;5;205m"
-    G6="${ESC}[38;5;203m"
-    G7="${ESC}[38;5;208m"
+    G2="${ESC}[38;5;84m"
+    G3="${ESC}[38;5;154m"
+    G4="${ESC}[38;5;220m"
+    G5="${ESC}[38;5;214m"
+    G6="${ESC}[38;5;204m"
+    G7="${ESC}[38;5;213m"
     awk -v c1="$G1" -v c2="$G2" -v c3="$G3" -v c4="$G4" -v c5="$G5" -v c6="$G6" -v c7="$G7" -v rs="$R" -v bd="$B" '
     {
         line = $0
@@ -106,7 +106,19 @@ svc_badge() {
     fi
 }
 
+check_exit_input() {
+    local v
+    v=$(printf "%s" "${1:-}" | tr -d '\r\n[:space:]' | tr '[:upper:]' '[:lower:]')
+    case "$v" in
+        0|q|quit|exit)
+            printf "  ${DIM}已退出脚本。${R}\n"
+            exit 0
+            ;;
+    esac
+}
+
 validate_port() {
+    check_exit_input "$1"
     local p="$1" def="$2"
     if [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -ge 1 ] && [ "$p" -le 65535 ]; then
         echo "$p"
@@ -141,16 +153,16 @@ if [ -z "$MODE" ]; then
     print_cateacc_logo
     printf '\n'
     printf "  ${CYAN}猫e/acc (CatEacc)${R} ${DIM}· VPS 生产级部署与调优脚本 ${YELLOW}${SCRIPT_VER}${R}\n"
-    printf "  ${GREEN}──────────────────────────────────────────────────────────${R}\n"
+    printf "  ${GREEN}──────────────────────────────────────────────────────────────────${R}\n"
     printf "  ${SKY}OS:${R}       ${GREEN}${OS_INFO} (${ARCH_INFO})${R}\n"
     printf "  ${SKY}Kernel:${R}   ${GREEN}${KERNEL_INFO}${R}  ${DIM}|${R}  ${SKY}BBR:${R} ${GREEN}${BBR_STAT}${R}  ${DIM}|${R}  ${SKY}MPTCP:${R} ${GREEN}${MPTCP_STAT}${R}\n"
     printf "  ${SKY}Memory:${R}   ${GREEN}${MEM_SHOW} MB${R}  ${DIM}|${R}  ${SKY}IP:${R} ${CYAN}${SERVER_IP}${R}\n"
     printf "  ${SKY}Status:${R}   3x-ui $(svc_badge x-ui)  ${DIM}|${R}  Hy2 $(svc_badge hysteria-server)  ${DIM}|${R}  ${PINK}Xray ${XRAY_VERSION}${R}\n"
     printf "  ${SKY}GitHub:${R}   ${CYAN}https://github.com/CatEacc/vps-xray-runbook${R}\n"
     printf "  ${SKY}Channel:${R}  ${CYAN}https://t.me/CatCryptoMaster${R}\n"
-    printf "  ${GREEN}──────────────────────────────────────────────────────────${R}\n\n"
+    printf "  ${GREEN}──────────────────────────────────────────────────────────────────${R}\n\n"
     printf "  ${WHITE}请选择部署方案：${R}\n"
-    printf "  ${GREEN}[1]${R} ${WHITE}VLESS + REALITY${R} ${CYAN}★ 推荐 · 支持一键家宽落地 / 一键中转${R}\n"
+    printf "  ${GREEN}[1]${R} ${WHITE}直连节点 / 家宽落地部署${R} ${CYAN}★ 推荐 · REALITY (XHTTP/Vision) / SS-2022 中转${R}\n"
     printf "      ${DIM}对齐 Project X 规范 (XHTTP / raw+Vision)，回车默认 443 可自选端口${R}\n"
     printf "  ${GREEN}[2]${R} ${WHITE}Cloudflare CDN 优选${R} ${YELLOW}· VLESS + XHTTP + TLS${R}\n"
     printf "      ${DIM}隐藏源站真实 IP、晚高峰兜底，回车默认 2053 可自选回源端口${R}\n"
@@ -162,7 +174,8 @@ if [ -z "$MODE" ]; then
     printf "  ${GREEN}[6]${R} ${WHITE}一键导出所有节点链接 & 面板访问命令${R} ${CYAN}· 只读${R}\n"
     printf "  ${GREEN}[7]${R} ${WHITE}本机家宽 / 商宽 / 机房 IP 与环境快检${R} ${SKY}· 只读 · 不测流媒体${R}\n"
     printf "  ${GREEN}[8]${R} ${WHITE}REALITY 优选 SNI 测速与域名四重体检${R} ${CYAN}· 只读 · 零改动筛域名${R}\n\n"
-    read -rp "$(printf "${YELLOW}  请输入方案编号 [1-8] (回车默认 1): ${R}")" MODE || MODE="1"
+    read -rp "$(printf "${YELLOW}  请输入方案编号 [1-8] (回车默认 1，输入 0/q/exit 退出): ${R}")" MODE || MODE="1"
+    check_exit_input "$MODE"
     MODE="${MODE:-1}"
 fi
 
@@ -511,7 +524,10 @@ prompt_multi_clients() {
     [ -z "$NODE_PREFIX" ] && NODE_PREFIX="$def_prefix"
 
     read -rp "$(printf "  ${YELLOW}本次在该端口添加几个客户？[1-50] (回车默认 1): ${R}")" CLIENT_COUNT
-    if [[ ! "${CLIENT_COUNT:-1}" =~ ^[0-9]+$ ]] || [ "${CLIENT_COUNT:-1}" -lt 1 ] || [ "${CLIENT_COUNT:-1}" -gt 50 ]; then
+    check_exit_input "$CLIENT_COUNT"
+    CLIENT_COUNT=$(printf "%s" "${CLIENT_COUNT:-1}" | tr -d '\r\n[:space:]')
+    CLIENT_COUNT="${CLIENT_COUNT:-1}"
+    if [[ ! "$CLIENT_COUNT" =~ ^[0-9]+$ ]] || [ "${CLIENT_COUNT:-1}" -lt 1 ] || [ "${CLIENT_COUNT:-1}" -gt 50 ]; then
         CLIENT_COUNT="1"
     fi
 
@@ -650,7 +666,8 @@ case "$MODE" in
         printf "  ${GREEN}[1]${R} ${WHITE}VLESS + XHTTP + REALITY${R} ${DIM}（RPRX 最新 H2/XMUX，适合新版 v2rayN/v2rayNG）${R}\n"
         printf "  ${GREEN}[2]${R} ${WHITE}VLESS + raw + REALITY + Vision${R} ${CYAN}（全客户端通吃，极低延迟）${R}\n"
         printf "  ${GREEN}[3]${R} ${WHITE}设为【海外住宅家宽落地机】${R} ${PINK}（随机高位端口 SS-2022，供优化机一键中转）${R}\n"
-        read -rp "$(printf "  ${YELLOW}请选择子模式 [1-3] (回车默认 1): ${R}")" REALITY_SUBMODE
+        read -rp "$(printf "  ${YELLOW}请选择子模式 [1-3] (回车默认 1，输入 0/q/exit 退出): ${R}")" REALITY_SUBMODE
+        check_exit_input "$REALITY_SUBMODE"
         REALITY_SUBMODE="${REALITY_SUBMODE:-1}"
 
         if [ "$REALITY_SUBMODE" = "3" ]; then
@@ -1686,11 +1703,12 @@ lvl0.update({
 
 outbounds = cfg.setdefault('outbounds', [])
 if not outbounds:
-    outbounds.append({"protocol": "freedom", "settings": {"domainStrategy": "UseIPv4"}, "tag": "direct"})
+    outbounds.append({"protocol": "freedom", "settings": {}, "streamSettings": {"sockopt": {"domainStrategy": "UseIPv4"}}, "tag": "direct"})
 else:
     for ob in outbounds:
         if ob.get('protocol') == 'freedom':
-            ob.setdefault('settings', {})['domainStrategy'] = 'UseIPv4'
+            ob.setdefault('settings', {}).pop('domainStrategy', None)
+            ob.setdefault('streamSettings', {}).setdefault('sockopt', {})['domainStrategy'] = 'UseIPv4'
 if not any(ob.get('tag') == 'blocked' for ob in outbounds):
     outbounds.append({"protocol": "blackhole", "settings": {}, "tag": "blocked"})
 
