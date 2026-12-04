@@ -7,7 +7,7 @@
 [![Release](https://img.shields.io/github/v/release/CatEacc/vps-xray-runbook?style=flat-square&color=10b981&label=Release)](https://github.com/CatEacc/vps-xray-runbook/releases)
 [![Stars](https://img.shields.io/github/stars/CatEacc/vps-xray-runbook?style=flat-square&color=06b6d4&label=Stars)](https://github.com/CatEacc/vps-xray-runbook/stargazers)
 [![Xray-core](https://img.shields.io/badge/Xray--core-v26.11.9-3b82f6?style=flat-square)](https://github.com/XTLS/Xray-core/releases)
-[![3x-ui](https://img.shields.io/badge/3x--ui-v3.11.0-10b981?style=flat-square)](https://github.com/MHSanaei/3x-ui/releases)
+[![3x-ui](https://img.shields.io/badge/3x--ui-v3.12.0-10b981?style=flat-square)](https://github.com/MHSanaei/3x-ui/releases)
 [![CI Check](https://github.com/CatEacc/vps-xray-runbook/actions/workflows/ci.yml/badge.svg)](https://github.com/CatEacc/vps-xray-runbook/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 [![Telegram](https://img.shields.io/badge/Telegram-%E7%8C%ABe%2Facc-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/CatCryptoMaster)
@@ -404,17 +404,17 @@ systemctl daemon-reload
 
 ---
 
-## 阶段二：3x-ui（v3.11.0）部署与 Xray 最新内核（v26.11.9）锁定
+## 阶段二：3x-ui（v3.12.0）部署与 Xray 最新内核（v26.11.9）锁定
 
 > **为何升级至 Xray v26.11.9**：
 > - **`v26.10.21`**：移除被破解的印度问题中间证书对应根证书，以 Go 1.27.3 编译过滤；
 > - **`v26.10.31`**：针对 Linux 内核 IPv4 MPTCP 漏洞默认关闭 MPTCP，与阶段一 `net.mptcp.enabled = 0` 形成双保险；
 > - **`v26.11.9`**：默认 uTLS 指纹升级至 **Chrome 155+**，并包含最新 XHTTP / XDRIVE 优化。
 
-### 3. 一键安装 3x-ui v3.11.0 并锁定 Xray v26.11.9
+### 3. 一键安装 3x-ui v3.12.0 并锁定 Xray v26.11.9
 ```bash
-# 1. 安装 3x-ui v3.11.0
-bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh) v3.11.0
+# 1. 安装 3x-ui v3.12.0
+bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh) v3.12.0
 
 # 2. 锁定 Xray v26.11.9（按架构下载，先校验 version 再原子替换并同步 geoip/geosite）
 systemctl stop x-ui
