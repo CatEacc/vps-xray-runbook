@@ -3,7 +3,7 @@
 # CatEacc 生产级纯原生 Xray-core 无面板手搓 JSON 一键部署脚本 (pure.sh)
 # 仓库: https://github.com/CatEacc/vps-xray-runbook
 # 核心: Xray-core v26.11.9 (零面板 ~25MB 内存 | 标准 /usr/local/etc/xray/config.json)
-# 规范: 100% 对齐 Project X / RPRX 官方文档 (XHTTP / Vision REALITY / mldsa65 / SS-2022)
+# 规范: 100% 对齐 Project X / RPRX 官方文档 (XHTTP / Vision REALITY / mldsa65 / VLESS Encryption / SS-2022)
 # ==============================================================================
 set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
@@ -158,7 +158,7 @@ if [ -z "$MODE" ]; then
     printf "  ${SKY}GitHub:${R}   ${CYAN}https://github.com/CatEacc/vps-xray-runbook${R}\n"
     printf "  ${GREEN}──────────────────────────────────────────────────────────${R}\n\n"
     printf "  ${WHITE}请选择部署方案（纯官方 Xray-core，无面板）：${R}\n"
-    printf "  ${GREEN}[1]${R} ${WHITE}VLESS + REALITY${R} ${CYAN}★ 推荐 · XHTTP / Vision / mldsa65 / 家宽落地与中转${R}\n"
+    printf "  ${GREEN}[1]${R} ${WHITE}VLESS + REALITY / Enc${R} ${CYAN}★ 推荐 · XHTTP / Vision / mldsa65 / VLESS-Enc / 家宽落地${R}\n"
     printf "      ${DIM}100%% 原生手搓 JSON，回车默认 443，支持 9 大地区非 CF SNI 自动测速复检${R}\n"
     printf "  ${GREEN}[2]${R} ${WHITE}Cloudflare CDN 优选${R} ${YELLOW}· VLESS + XHTTP + TLS${R}\n"
     printf "      ${DIM}隐藏源站真实 IP、晚高峰兜底，回车默认 2053 可自选回源端口${R}\n"
@@ -172,10 +172,11 @@ if [ -z "$MODE" ]; then
 fi
 
 LISTEN_PORT=""
-SUBMODE="1"          # 1=XHTTP+REALITY, 2=raw+Vision+REALITY, 3=家宽SS-2022落地
+SUBMODE="1"          # 1=XHTTP+REALITY, 2=raw+Vision+REALITY, 3=家宽SS-2022落地, 4=VLESS Encryption(后量子零TLS)
 REALITY_SNI="addons.mozilla.org"
 ENABLE_MLDSA65="n"
 ENABLE_ANTISTEAL="n"
+VLESS_ENC_AUTH="x25519"
 CF_DOMAIN="cf.example.com"
 CF_OPT_HOST="www.visa.com.hk"
 ENABLE_RELAY="n"
@@ -597,6 +598,13 @@ case "$MODE" in
                 RAND_PORT=$(shuf -i 20000-55000 -n 1 2>/dev/null || echo 38421)
                 LISTEN_PORT=$(validate_port "${PORT:-$RAND_PORT}" "$RAND_PORT")
                 RES_WHITELIST_IP="${WHITELIST_IP:-}"
+            elif [ "$SUBMODE" = "4" ]; then
+                LISTEN_PORT=$(validate_port "${PORT:-443}" 443)
+                VLESS_ENC_AUTH="${VLESS_ENC_AUTH:-x25519}"
+                NODE_PREFIX="${PREFIX:-VLESS-Encryption}"
+                CLIENT_COUNT="${CLIENTS:-1}"
+                CLIENT_REMARKS="${REMARKS:-}"
+                ENABLE_RELAY="n"
             else
                 LISTEN_PORT=$(validate_port "${PORT:-443}" 443)
                 if [ -n "${SNI:-}" ]; then
@@ -621,7 +629,8 @@ case "$MODE" in
         printf "  ${GREEN}[1]${R} ${WHITE}VLESS + XHTTP + REALITY${R} ${DIM}（RPRX 主推 H2/XMUX，适合新版 v2rayN/v2rayNG）${R}\n"
         printf "  ${GREEN}[2]${R} ${WHITE}VLESS + raw + REALITY + Vision${R} ${CYAN}（全客户端通吃，极低延迟）${R}\n"
         printf "  ${GREEN}[3]${R} ${WHITE}设为【海外住宅家宽落地机】${R} ${PINK}（高位端口 SS-2022，供前置机一键中转）${R}\n"
-        read -rp "$(printf "  ${YELLOW}请选择子模式 [1-3] (回车默认 1): ${R}")" SUBMODE
+        printf "  ${GREEN}[4]${R} ${WHITE}VLESS Encryption（后量子零 TLS 加密）${R} ${ORANGE}（ML-KEM-768/X25519 · 免域名免 SNI · 需新版 v2rayN/Mihomo/小火箭）${R}\n"
+        read -rp "$(printf "  ${YELLOW}请选择子模式 [1-4] (回车默认 1): ${R}")" SUBMODE
         SUBMODE="${SUBMODE:-1}"
 
         if [ "$SUBMODE" = "3" ]; then
@@ -629,6 +638,20 @@ case "$MODE" in
             read -rp "请输入家宽落地监听高位端口 (回车随机 ${RAND_PORT}，勿用 80/443): " LISTEN_PORT
             LISTEN_PORT=$(validate_port "${LISTEN_PORT:-$RAND_PORT}" "$RAND_PORT")
             read -rp "可选：输入允许连入的前置中转机公网 IP（直接回车跳过白名单，多个用逗号分隔）: " RES_WHITELIST_IP
+        elif [ "$SUBMODE" = "4" ]; then
+            read -rp "请输入 VLESS Encryption 监听端口 (回车默认 443，可自定义如 8443): " LISTEN_PORT
+            LISTEN_PORT=$(validate_port "${LISTEN_PORT:-443}" 443)
+            printf "\n  ${CYAN}─── 请选择 VLESS Encryption 认证方式（临时握手均已支持 ML-KEM-768 后量子）───${R}\n"
+            printf "  ${GREEN}[1]${R} ${WHITE}X25519 认证 + ML-KEM-768 临时握手${R} ${CYAN}★ 推荐 · 短链接易扫码，兼容性最佳${R}\n"
+            printf "  ${GREEN}[2]${R} ${WHITE}ML-KEM-768 全栈后量子认证 + 握手${R} ${DIM}（极客满配，链接约 1.7KB，建议复制导入）${R}\n"
+            read -rp "$(printf "  ${YELLOW}请选择认证方式 [1-2] (回车默认 1): ${R}")" _VE_CHOICE
+            if [ "${_VE_CHOICE:-1}" = "2" ]; then
+                VLESS_ENC_AUTH="mlkem768"
+            else
+                VLESS_ENC_AUTH="x25519"
+            fi
+            prompt_multi_clients "VLESS-Encryption"
+            prompt_relay_ss
         else
             read -rp "请输入 REALITY 监听端口 (回车默认 443，可自定义如 8443): " LISTEN_PORT
             LISTEN_PORT=$(validate_port "${LISTEN_PORT:-443}" 443)
@@ -758,6 +781,9 @@ import os, json, base64, urllib.parse, subprocess, shutil
 
 def print_qr(url):
     if shutil.which("qrencode") and url:
+        if len(url) > 512:
+            print("    [提示] 当前链接较长（ML-KEM-768 全栈后量子密钥），已跳过终端二维码，请直接复制上方链接或 Clash YAML。")
+            return
         try:
             subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "1", url], check=False)
         except Exception:
@@ -791,14 +817,20 @@ for inb in cfg.get("inbounds", []):
     sec = st.get("security", "none")
     if proto == "vless":
         url_net = "tcp" if net in ("raw", "tcp") else net
+        dec_val = s.get("decryption", "none")
+        vless_enc = m_tag.get("vless_enc", "") if dec_val != "none" else ""
+        enc_param = urllib.parse.quote(vless_enc, safe=".") if vless_enc else "none"
         for cl in s.get("clients", []):
             uid = cl.get("id", "")
             flow = cl.get("flow", "")
             cl_label = cl.get("email") or tag
             conn_host = uri_ip
-            q = [f"type={url_net}", "encryption=none", f"security={sec}"]
+            q = [f"type={url_net}", f"encryption={enc_param}", f"security={sec}"]
             clash_line = ""
-            if sec == "reality":
+            safe_nm = cl_label.replace('"', '\\"')
+            if sec == "none" and vless_enc and url_net == "tcp":
+                clash_line = f'- {{name: "{safe_nm}", type: vless, server: "{ip}", port: {port}, uuid: "{uid}", udp: true, tls: false, encryption: "{vless_enc}"}}'
+            elif sec == "reality":
                 rs = st.get("realitySettings", {})
                 sni = (rs.get("serverNames") or [""])[0]
                 sid = (rs.get("shortIds") or [""])[0]
@@ -846,7 +878,7 @@ for inb in cfg.get("inbounds", []):
             if clash_line:
                 print(f"    [Clash/Mihomo] {clash_line}")
             print_qr(link)
-            if export_v6 and sec == "reality":
+            if export_v6 and (sec == "reality" or (sec == "none" and vless_enc)):
                 link_v6 = link.replace(f"@{uri_ip}:{port}?", f"@[{server_ipv6}]:{port}?", 1) + "-v6%E5%A4%87%E7%94%A8%E5%85%A5%E5%8F%A3"
                 print(f"  [{cl_label}-v6备用入口] {link_v6}")
                 if clash_line:
@@ -1302,7 +1334,7 @@ fi
 
 install -m 600 /dev/null /tmp/pure_result.txt
 MODE="$MODE" SUBMODE="$SUBMODE" LISTEN_PORT="$LISTEN_PORT" REALITY_SNI="$REALITY_SNI" \
-ENABLE_MLDSA65="$ENABLE_MLDSA65" ENABLE_ANTISTEAL="${ENABLE_ANTISTEAL:-n}" CF_DOMAIN="$CF_DOMAIN" ENABLE_RELAY="$ENABLE_RELAY" \
+ENABLE_MLDSA65="$ENABLE_MLDSA65" ENABLE_ANTISTEAL="${ENABLE_ANTISTEAL:-n}" VLESS_ENC_AUTH="${VLESS_ENC_AUTH:-x25519}" CF_DOMAIN="$CF_DOMAIN" ENABLE_RELAY="$ENABLE_RELAY" \
 RES_PROTO="${RES_PROTO:-ss}" RES_IP="$RES_IP" RES_PORT="$RES_PORT" RES_USER="${RES_USER:-}" RES_SS_PASS="$RES_SS_PASS" XRAY_BUF="$XRAY_BUF" \
 NODE_PREFIX="${NODE_PREFIX:-}" CLIENT_COUNT="${CLIENT_COUNT:-1}" CLIENT_REMARKS="${CLIENT_REMARKS:-}" \
 SERVER_IP="$SERVER_IP" XRAY_BIN="$XRAY_BIN" XRAY_CFG="$XRAY_CFG" python3 - << 'GENPY' > /tmp/pure_result.txt
@@ -1315,6 +1347,7 @@ port = int(os.environ["LISTEN_PORT"])
 sni = os.environ["REALITY_SNI"]
 use_pq = os.environ.get("ENABLE_MLDSA65", "n").lower() == "y"
 use_antisteal = os.environ.get("ENABLE_ANTISTEAL", "n").lower() == "y"
+vless_enc_auth = (os.environ.get("VLESS_ENC_AUTH", "x25519") or "x25519").strip().lower()
 cf_domain = os.environ["CF_DOMAIN"]
 relay_on = os.environ.get("ENABLE_RELAY", "n").lower() == "y"
 res_proto = (os.environ.get("RES_PROTO") or "ss").strip().lower()
@@ -1355,10 +1388,12 @@ if existing_same_port and mode in ("1", "2") and not (mode == "1" and submode ==
         if _inner_list:
             cand = _inner_list[0]
     st_ex = cand.get("streamSettings", {})
-    want_sec = "reality" if mode == "1" else "tls"
+    want_sec = ("none" if submode == "4" else "reality") if mode == "1" else "tls"
     want_net = ("xhttp" if submode == "1" else "raw") if mode == "1" else "xhttp"
     ex_net = "raw" if st_ex.get("network", "raw") in ("tcp", "raw") else st_ex.get("network")
-    if cand.get("protocol") == "vless" and st_ex.get("security") == want_sec and ex_net == want_net:
+    ex_is_vlessenc = cand.get("settings", {}).get("decryption", "none") != "none"
+    want_vlessenc = (mode == "1" and submode == "4")
+    if cand.get("protocol") == "vless" and st_ex.get("security") == want_sec and ex_net == want_net and ex_is_vlessenc == want_vlessenc:
         reused_inb = cand
 
 removed_tags = set()
@@ -1444,6 +1479,44 @@ if mode == "1" and submode == "3":
     print(f"SS_IP={server_ip}")
     print(f"SS_PORT={port}")
     print(f"SS_PASS={ss_pass}")
+elif mode == "1" and submode == "4":
+    pre = node_prefix or "VLESS-Encryption"
+    if reused_inb is not None:
+        tag = reused_inb["tag"]
+        ex_ems = {c.get("email", "") for c in reused_inb.get("settings", {}).get("clients", [])}
+        batch = make_batch_clients(pre, "", ex_ems)
+        reused_inb["settings"].setdefault("clients", []).extend(batch)
+        enc_str = meta.get(tag, {}).get("vless_enc", "")
+        print("REUSED_EXISTING=1")
+    else:
+        ve_out = subprocess.check_output([xray_bin, "vlessenc"], text=True)
+        pairs = re.findall(r'"decryption":\s*"([^"]+)"\s*"encryption":\s*"([^"]+)"', ve_out)
+        if not pairs:
+            raise SystemExit("当前 Xray-core 不支持 xray vlessenc，请升级至最新 Xray-core 后重试")
+        pick_idx = 1 if (vless_enc_auth == "mlkem768" and len(pairs) > 1) else 0
+        dec_str, enc_str = pairs[pick_idx]
+        tag = f"vless-enc-{port}"
+        batch = make_batch_clients(pre, "", set())
+        inbounds.append({
+            "tag": tag, "listen": "::", "port": port, "protocol": "vless",
+            "settings": {"clients": batch, "decryption": dec_str},
+            "streamSettings": {
+                "network": "raw", "security": "none",
+                "sockopt": {"tcpKeepAliveIdle": 120, "tcpKeepAliveInterval": 20},
+            },
+            "sniffing": {"enabled": True, "destOverride": ["http", "tls", "quic", "fakedns"], "routeOnly": True},
+        })
+        meta[tag] = {"vless_enc": enc_str, "vless_enc_auth": "mlkem768" if pick_idx == 1 else "x25519"}
+    new_client_emails = [c["email"] for c in batch]
+    enc_q = urllib.parse.quote(enc_str, safe=".")
+    q = ["type=tcp", f"encryption={enc_q}", "security=none"]
+    for c in batch:
+        lnk = f"vless://{c['id']}@{uri_ip}:{port}?{'&'.join(q)}#{urllib.parse.quote(c['email'])}"
+        share_items.append((c["email"], lnk))
+        safe_nm = c["email"].replace('"', '\\"')
+        clash_items.append((c["email"], f'- {{name: "{safe_nm}", type: vless, server: "{server_ip}", port: {port}, uuid: "{c["id"]}", udp: true, tls: false, encryption: "{enc_str}"}}'))
+    share_link = share_items[0][1] if len(share_items) == 1 else ""
+    print("RESULT_TYPE=LINK")
 elif mode == "1":
     is_xhttp = (submode == "1")
     flow_val = "" if is_xhttp else "xtls-rprx-vision"
@@ -1759,8 +1832,12 @@ if [ -f /tmp/pure_result.txt ]; then
             printf "  ${GREEN}【客户端导入链接】${R}${DIM}（请先关掉客户端顶部总开关再测速！）：${R}\n"
             printf "  ${WHITE}%s${R}\n" "${SHARE_URL}"
             if command -v qrencode >/dev/null 2>&1 && [ -n "$SHARE_URL" ]; then
-                printf "  ${CYAN}【手机扫码导入（Shadowrocket / v2rayNG / Stash）】：${R}\n"
-                qrencode -t ANSIUTF8 -m 1 "$SHARE_URL" || true
+                if [ "${#SHARE_URL}" -le 512 ]; then
+                    printf "  ${CYAN}【手机扫码导入（Shadowrocket / v2rayNG / Stash）】：${R}\n"
+                    qrencode -t ANSIUTF8 -m 1 "$SHARE_URL" || true
+                else
+                    printf "  ${DIM}  [提示] 当前链接较长（ML-KEM-768 全栈后量子密钥），已跳过终端二维码，请直接复制上方链接或 Clash YAML。${R}\n"
+                fi
             fi
             if [ "$MODE" = "2" ] && [ -n "$SHARE_URL" ]; then
                 CF_OPT_URL="$(printf '%s' "$SHARE_URL" | sed -E "s|@[^:]+:|@${CF_OPT_HOST}:|")-CF%E4%BC%98%E9%80%89"
