@@ -66,26 +66,33 @@ SCRIPT_VER=$(curl -fsSm 2 https://api.github.com/repos/CatEacc/vps-xray-runbook/
 SCRIPT_VER="${SCRIPT_VER:-v1.3.3}"
 
 print_cateacc_logo() {
-    G1="${ESC}[38;5;50m"
-    G2="${ESC}[38;5;84m"
-    G3="${ESC}[38;5;154m"
-    G4="${ESC}[38;5;220m"
-    G5="${ESC}[38;5;214m"
-    G6="${ESC}[38;5;204m"
-    G7="${ESC}[38;5;213m"
-    awk -v c1="$G1" -v c2="$G2" -v c3="$G3" -v c4="$G4" -v c5="$G5" -v c6="$G6" -v c7="$G7" -v rs="$R" -v bd="$B" '
+    awk -v stops="0,245,212;0,187,249;155,93,229;241,91,181;255,94,91;255,159,28" -v esc="$ESC" -v rs="$R" -v bd="$B" '
+    BEGIN {
+        n = split(stops, arr, ";")
+        for (i = 1; i <= n; i++) {
+            split(arr[i], rgb, ",")
+            sr[i] = rgb[1]; sg[i] = rgb[2]; sb[i] = rgb[3]
+        }
+    }
     {
         line = $0
-        while (length(line) < 42) line = line " "
-        printf "  %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n", \
-            bd c1, substr(line, 1, 6), \
-            c2, substr(line, 7, 6), \
-            c3, substr(line, 13, 6), \
-            c4, substr(line, 19, 6), \
-            c5, substr(line, 25, 6), \
-            c6, substr(line, 31, 6), \
-            c7, substr(line, 37, 6), \
-            rs
+        len = length(line)
+        printf "  %s", bd
+        for (j = 1; j <= len; j++) {
+            ch = substr(line, j, 1)
+            if (ch == " ") { printf " "; continue }
+            t = (j - 1) / 41.0
+            if (t > 1) t = 1
+            pos = t * (n - 1) + 1
+            idx = int(pos)
+            if (idx >= n) idx = n - 1
+            f = pos - idx
+            r = int(sr[idx] + (sr[idx+1] - sr[idx]) * f + 0.5)
+            g = int(sg[idx] + (sg[idx+1] - sg[idx]) * f + 0.5)
+            b = int(sb[idx] + (sb[idx+1] - sb[idx]) * f + 0.5)
+            printf "%s[38;2;%d;%d;%dm%s", esc, r, g, b, ch
+        }
+        printf "%s\n", rs
     }
     ' <<'BANNER'
    ______      __  ______               
@@ -153,14 +160,14 @@ if [ -z "$MODE" ]; then
     print_cateacc_logo
     printf '\n'
     printf "  ${CYAN}猫e/acc (CatEacc)${R} ${DIM}· VPS 生产级部署与调优脚本 ${YELLOW}${SCRIPT_VER}${R}\n"
-    printf "  ${GREEN}──────────────────────────────────────────────────────────────────${R}\n"
+    printf "  ${ESC}[38;2;241;91;181m──────────────────────────────────────────────────────────────────${R}\n"
     printf "  ${SKY}OS:${R}       ${GREEN}${OS_INFO} (${ARCH_INFO})${R}\n"
     printf "  ${SKY}Kernel:${R}   ${GREEN}${KERNEL_INFO}${R}  ${DIM}|${R}  ${SKY}BBR:${R} ${GREEN}${BBR_STAT}${R}  ${DIM}|${R}  ${SKY}MPTCP:${R} ${GREEN}${MPTCP_STAT}${R}\n"
     printf "  ${SKY}Memory:${R}   ${GREEN}${MEM_SHOW} MB${R}  ${DIM}|${R}  ${SKY}IP:${R} ${CYAN}${SERVER_IP}${R}\n"
     printf "  ${SKY}Status:${R}   3x-ui $(svc_badge x-ui)  ${DIM}|${R}  Hy2 $(svc_badge hysteria-server)  ${DIM}|${R}  ${PINK}Xray ${XRAY_VERSION}${R}\n"
     printf "  ${SKY}GitHub:${R}   ${CYAN}https://github.com/CatEacc/vps-xray-runbook${R}\n"
     printf "  ${SKY}Channel:${R}  ${CYAN}https://t.me/CatCryptoMaster${R}\n"
-    printf "  ${GREEN}──────────────────────────────────────────────────────────────────${R}\n\n"
+    printf "  ${ESC}[38;2;241;91;181m──────────────────────────────────────────────────────────────────${R}\n\n"
     printf "  ${WHITE}请选择部署方案：${R}\n"
     printf "  ${GREEN}[1]${R} ${WHITE}直连节点 / 家宽落地部署${R} ${CYAN}★ 推荐 · REALITY (XHTTP/Vision) / SS-2022 中转${R}\n"
     printf "      ${DIM}对齐 Project X 规范 (XHTTP / raw+Vision)，回车默认 443 可自选端口${R}\n"
