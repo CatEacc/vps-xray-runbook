@@ -29,3 +29,52 @@ jobs:
           else
             echo "No changes to commit."
           fi
+
+      - name: Notify Telegram on WARN or manual test
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python3 - << 'PY'
+          import os, re, urllib.parse, urllib.request
+          from pathlib import Path
+
+          token = os.environ.get("TG_BOT_TOKEN", "").strip()
+          chat_id = os.environ.get("TG_CHAT_ID", "").strip()
+          event = os.environ.get("EVENT_NAME", "")
+          if not token or not chat_id:
+              print("TG secrets not set, skipping notification.")
+              raise SystemExit(0)
+
+          text = Path("SNI_STATUS.md").read_text(encoding="utf-8")
+          summary = ""
+          warns = []
+          for ln in text.splitlines():
+              if "巡检汇总：" in ln:
+                  summary = re.sub(r"[>*`]", "", ln).strip()
+              if "| **WARN** |" in ln:
+                  parts = [p.strip().strip("`") for p in ln.strip("|").split("|")]
+                  if len(parts) >= 9:
+                      warns.append(f"- {parts[0]} ({parts[1]}): {parts[8]}")
+
+          if not warns and event != "workflow_dispatch":
+              print("All SNI hosts PASS on scheduled run; silent as configured.")
+              raise SystemExit(0)
+
+          lines = ["[CatEacc REALITY SNI 巡检告警]"]
+          if summary:
+              lines.append(summary)
+          if warns:
+              lines.append(f"异常站点 ({len(warns)}):")
+              lines.extend(warns[:15])
+          else:
+              lines.append("手动测试触发：当前全部站点 PASS，无异常。")
+          lines.append("详情: https://github.com/CatEacc/vps-xray-runbook/blob/main/SNI_STATUS.md")
+
+          msg = "\n".join(lines)
+          data = urllib.parse.urlencode({"chat_id": chat_id, "text": msg, "disable_web_page_preview": "true"}).encode()
+          req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data)
+          with urllib.request.urlopen(req, timeout=10) as resp:
+              print("TG notify status:", resp.status)
+          PY
