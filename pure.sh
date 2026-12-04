@@ -1580,7 +1580,7 @@ cfg["routing"] = {
     "rules": guard_rules + base_rules + custom_rules,
 }
 
-tmp_cfg = cfg_path + ".new"
+tmp_cfg = (cfg_path[:-5] + ".new.json") if cfg_path.endswith(".json") else (cfg_path + ".new.json")
 with open(tmp_cfg, "w", encoding="utf-8") as f:
     json.dump(cfg, f, indent=2, ensure_ascii=False)
 os.chmod(tmp_cfg, 0o600)
