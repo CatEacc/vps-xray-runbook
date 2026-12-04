@@ -140,8 +140,9 @@ safe_sed_i() {
     rm -f "$tmp"
 }
 
-MODE="${1:-}"
+MODE="${1:-${MODE:-}}"
 SNI_QUERY_ARG="${2:-}"
+AUTO_YES="${AUTO_YES:-0}"
 if [ -z "$MODE" ]; then
     clear 2>/dev/null || true
     printf '\n'
@@ -590,6 +591,31 @@ SSPY
 
 case "$MODE" in
     1)
+        if [ "$AUTO_YES" = "1" ]; then
+            SUBMODE="${SUBMODE:-2}"
+            if [ "$SUBMODE" = "3" ]; then
+                RAND_PORT=$(shuf -i 20000-55000 -n 1 2>/dev/null || echo 38421)
+                LISTEN_PORT=$(validate_port "${PORT:-$RAND_PORT}" "$RAND_PORT")
+                RES_WHITELIST_IP="${WHITELIST_IP:-}"
+            else
+                LISTEN_PORT=$(validate_port "${PORT:-443}" 443)
+                if [ -n "${SNI:-}" ]; then
+                    REALITY_SNI=$(clean_domain "$SNI")
+                elif run_sni_speedtest_table && [ "${#SNI_ARR[@]}" -gt 0 ]; then
+                    REALITY_SNI="${SNI_ARR[0]}"
+                else
+                    REALITY_SNI="addons.mozilla.org"
+                fi
+                ENABLE_MLDSA65="${ENABLE_MLDSA65:-n}"
+                ENABLE_ANTISTEAL="${ENABLE_ANTISTEAL:-n}"
+                NODE_PREFIX="${PREFIX:-VLESS-Vision-REALITY}"
+                [ "$SUBMODE" = "1" ] && NODE_PREFIX="${PREFIX:-VLESS-XHTTP-REALITY}"
+                CLIENT_COUNT="${CLIENTS:-1}"
+                CLIENT_REMARKS="${REMARKS:-}"
+                ENABLE_RELAY="n"
+            fi
+            printf "  ${GREEN}[无交互模式]${R} MODE=1 SUBMODE=%s PORT=%s SNI=%s CLIENTS=%s\n" "$SUBMODE" "$LISTEN_PORT" "$REALITY_SNI" "$CLIENT_COUNT"
+        else
         echo ""
         printf "  ${CYAN}─── 方案 1：纯原生 Xray-core 子模式 ───${R}\n"
         printf "  ${GREEN}[1]${R} ${WHITE}VLESS + XHTTP + REALITY${R} ${DIM}（RPRX 主推 H2/XMUX，适合新版 v2rayN/v2rayNG）${R}\n"
@@ -652,6 +678,7 @@ case "$MODE" in
             [ "$SUBMODE" = "1" ] && _def_pre="VLESS-XHTTP-REALITY"
             prompt_multi_clients "$_def_pre"
             prompt_relay_ss
+        fi
         fi
         ;;
     2)
@@ -726,7 +753,7 @@ case "$MODE" in
             [ "$_exp_v6_choice" = "2" ] && EXPORT_V6="y"
             echo ""
         fi
-        SERVER_IP="$SERVER_IP" SERVER_IPV6="$SERVER_IPV6" EXPORT_V6="$EXPORT_V6" XRAY_CFG="$XRAY_CFG" XRAY_BIN="$XRAY_BIN" python3 - << 'EXPPY'
+        NODE_HOST="${NODE_HOST:-}" SERVER_IP="$SERVER_IP" SERVER_IPV6="$SERVER_IPV6" EXPORT_V6="$EXPORT_V6" XRAY_CFG="$XRAY_CFG" XRAY_BIN="$XRAY_BIN" python3 - << 'EXPPY'
 import os, json, base64, urllib.parse, subprocess, shutil
 
 def print_qr(url):
@@ -738,10 +765,12 @@ def print_qr(url):
 
 cfg_path = os.environ["XRAY_CFG"]
 xray_bin = os.environ.get("XRAY_BIN", "/usr/local/bin/xray")
-ip = os.environ["SERVER_IP"]
+node_host = os.environ.get("NODE_HOST", "").strip()
+ip = node_host if node_host else os.environ["SERVER_IP"]
 server_ipv6 = os.environ.get("SERVER_IPV6", "").strip()
 export_v6 = (os.environ.get("EXPORT_V6", "n").lower() == "y" and bool(server_ipv6) and ":" not in ip)
 uri_ip = f"[{ip}]" if ":" in ip and not ip.startswith("[") else ip
+sub_links = []
 if not os.path.exists(cfg_path):
     print(f"  未找到 {cfg_path}")
     raise SystemExit(0)
@@ -812,6 +841,7 @@ for inb in cfg.get("inbounds", []):
             if flow:
                 q.append(f"flow={flow}")
             link = f"vless://{uid}@{conn_host}:{port}?{'&'.join(q)}#{urllib.parse.quote(cl_label)}"
+            sub_links.append(link)
             print(f"  [{cl_label}] {link}")
             if clash_line:
                 print(f"    [Clash/Mihomo] {clash_line}")
@@ -834,6 +864,16 @@ for inb in cfg.get("inbounds", []):
         found += 1
 if not found:
     print("  (当前未检测到业务入站)")
+elif sub_links:
+    sub_path = "/root/cateacc_sub.txt"
+    try:
+        b64_sub = base64.b64encode("\n".join(sub_links).encode("utf-8")).decode("ascii")
+        with open(sub_path, "w", encoding="utf-8") as sf:
+            sf.write(b64_sub + "\n")
+        os.chmod(sub_path, 0o600)
+        print(f"\n  [本地聚合订阅已生成] {sub_path} (Base64 共 {len(sub_links)} 条；可反代托管，或传 NODE_HOST=你的域名 替换节点 IP)")
+    except Exception:
+        pass
 print("==================================================================")
 EXPPY
         exit 0
