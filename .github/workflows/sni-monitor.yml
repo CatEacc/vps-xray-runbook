@@ -39,7 +39,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           python3 - << 'PY'
-          import os, re, urllib.parse, urllib.request
+          import html, os, re, urllib.parse, urllib.request
+          from datetime import datetime, timezone, timedelta
           from pathlib import Path
 
           token = os.environ.get("TG_BOT_TOKEN", "").strip()
@@ -51,49 +52,73 @@ jobs:
               raise SystemExit(0)
 
           text = Path("SNI_STATUS.md").read_text(encoding="utf-8")
-          summary = ""
+          total, passed, warned = 0, 0, 0
           warns = []
+
+          def friendly_reason(raw: str) -> str:
+              low = raw.lower()
+              if "handshake operation timed out" in low:
+                  return "TLS 握手超时"
+              if "timed out" in low or "timeout" in low:
+                  return "连接超时"
+              if "name or service not known" in low or "nodename nor servname" in low:
+                  return "DNS 解析失败"
+              if "connection refused" in low:
+                  return "端口拒绝连接"
+              if "connection reset" in low:
+                  return "连接被重置"
+              if "cloudflare" in low or "cf" in low:
+                  return "疑似已切入 Cloudflare"
+              return raw[:80]
+
           for ln in text.splitlines():
-              if "巡检汇总：" in ln:
-                  summary = re.sub(r"[>*`]", "", ln).strip()
+              m = re.search(r"共\s*\*\*(\d+)\*\*\s*站.*PASS:\s*(\d+).*WARN:\s*(\d+)", ln)
+              if m:
+                  total, passed, warned = int(m.group(1)), int(m.group(2)), int(m.group(3))
               if "| **WARN** |" in ln:
                   parts = [p.strip().strip("`") for p in ln.strip("|").split("|")]
                   if len(parts) >= 9:
-                      warns.append(f"- {parts[0]} ({parts[1]}): {parts[8]}")
+                      dom = html.escape(parts[0])
+                      label = html.escape(parts[1])
+                      reason = html.escape(friendly_reason(parts[8]))
+                      warns.append(f"✗ <code>{dom}</code>（{label}）\n  原因：{reason}")
 
-          def send_tg(cid, msg):
+          now_cst = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M (UTC+8)")
+          sep = "━━━━━━━━━━━━━━━━━━━━"
+          footer = (
+              '▸ <a href="https://github.com/CatEacc/vps-xray-runbook/blob/main/SNI_STATUS.md">47 站实时看板</a>'
+              '  |  <a href="https://cateacc.github.io/">CatEacc 开源脚本</a>'
+          )
+
+          def build_msg(is_alert: bool) -> str:
+              if warns:
+                  title = "<b>[!] CatEacc REALITY SNI 巡检告警</b>"
+                  status = f"▸ 状态：<b>发现 {len(warns)} 处异常</b>（<code>{passed} PASS</code> · <code>{len(warns)} WARN</code>）"
+                  body = "<blockquote>" + "\n".join(warns[:12]) + "</blockquote>"
+                  tip = f"▸ 建议：新装节点暂避上述异常站，其余 {passed} 站均正常可用。"
+                  return "\n".join([title, sep, f"▸ 时间：<code>{now_cst}</code>", status, body, tip, sep, footer])
+              else:
+                  title = "<b>[✓] CatEacc REALITY SNI 定时巡检</b>"
+                  status = f"▸ 状态：<b>全部健康</b>（<code>{passed}/{total or passed} PASS</code> · <code>0 WARN</code>）"
+                  tip = "▸ 结论：全部非 CF 伪装站 TLS 1.3 + X25519 + H2 正常，可放心选用。"
+                  return "\n".join([title, sep, f"▸ 时间：<code>{now_cst}</code>", status, tip, sep, footer])
+
+          def send_tg(cid: str, msg: str):
               data = urllib.parse.urlencode({
                   "chat_id": cid,
                   "text": msg,
+                  "parse_mode": "HTML",
                   "disable_web_page_preview": "true",
-              }).encode()
+              }).encode("utf-8")
               req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data)
               with urllib.request.urlopen(req, timeout=10) as resp:
                   print(f"TG notify ({cid}) status:", resp.status)
 
-          # 1. Broadcast every run to the Telegram group
+          # 1. Broadcast every run (0 WARN or WARN > 0) to the Telegram group
           if group_id:
-              g_lines = ["[CatEacc REALITY SNI 定时巡检报告]"]
-              if summary:
-                  g_lines.append(summary)
-              if warns:
-                  g_lines.append(f"异常站点 ({len(warns)}):")
-                  g_lines.extend(warns[:15])
-              else:
-                  g_lines.append("全部候选非 CF 伪装站状态正常，可直接放心选用。")
-              g_lines.append("实时看板: https://github.com/CatEacc/vps-xray-runbook/blob/main/SNI_STATUS.md")
-              send_tg(group_id, "\n".join(g_lines))
+              send_tg(group_id, build_msg(bool(warns)))
 
           # 2. Alert admin privately ONLY when WARN > 0 (or manual test when group_id is unset)
           if admin_id and (warns or (event == "workflow_dispatch" and not group_id)):
-              a_lines = ["[CatEacc REALITY SNI 巡检告警]"]
-              if summary:
-                  a_lines.append(summary)
-              if warns:
-                  a_lines.append(f"异常站点 ({len(warns)}):")
-                  a_lines.extend(warns[:15])
-              else:
-                  a_lines.append("手动测试触发：当前全部站点 PASS，无异常。")
-              a_lines.append("详情: https://github.com/CatEacc/vps-xray-runbook/blob/main/SNI_STATUS.md")
-              send_tg(admin_id, "\n".join(a_lines))
+              send_tg(admin_id, build_msg(True))
           PY
