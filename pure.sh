@@ -1360,7 +1360,7 @@ if [ "$MODE" = "2" ]; then
         NEED_CF="1"
     fi
     if [ "$NEED_CF" = "1" ]; then
-        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -days 3650 -nodes \
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -days 3650 -nodes \
           -keyout /usr/local/etc/xray/cf.key -out /usr/local/etc/xray/cf.crt \
           -subj "/CN=${CF_DOMAIN}" -addext "subjectAltName=DNS:${CF_DOMAIN}" 2>/dev/null
     fi

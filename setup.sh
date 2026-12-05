@@ -1604,7 +1604,7 @@ rm -rf /tmp/xray-install
 
 mkdir -p /etc/x-ui
 if [ ! -f /etc/x-ui/panel_local.key ] || [ ! -f /etc/x-ui/panel_local.crt ]; then
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -days 3650 -nodes \
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -days 3650 -nodes \
       -keyout /etc/x-ui/panel_local.key -out /etc/x-ui/panel_local.crt \
       -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" 2>/dev/null
 fi
@@ -1624,7 +1624,7 @@ if [ "$MODE" = "2" ]; then
         NEED_CF_CERT="1"
     fi
     if [ "$NEED_CF_CERT" = "1" ]; then
-        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -days 3650 -nodes \
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -days 3650 -nodes \
           -keyout /etc/x-ui/cf.key -out /etc/x-ui/cf.crt \
           -subj "/CN=${CF_DOMAIN}" -addext "subjectAltName=DNS:${CF_DOMAIN}" 2>/dev/null
     fi
@@ -1636,7 +1636,7 @@ if [ "$MODE" = "3" ]; then
     mkdir -p /etc/hysteria
     CUR_HY2_CN=$(openssl x509 -in /etc/hysteria/server.crt -noout -subject 2>/dev/null | sed -n 's/.*CN[[:space:]]*=[[:space:]]*\([^,/]*\).*/\1/p' || true)
     if [ ! -f /etc/hysteria/server.crt ] || [ ! -f /etc/hysteria/server.key ] || [ "$CUR_HY2_CN" != "$HY2_SNI" ]; then
-        openssl ecparam -genkey -name prime256v1 -out /etc/hysteria/server.key
+        openssl ecparam -genkey -name secp384r1 -out /etc/hysteria/server.key
         openssl req -new -x509 -days 3650 -key /etc/hysteria/server.key -out /etc/hysteria/server.crt \
           -subj "/CN=${HY2_SNI}" -addext "subjectAltName=DNS:${HY2_SNI}" 2>/dev/null
     fi
