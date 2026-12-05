@@ -2,7 +2,8 @@ name: Daily REALITY SNI Pool Health Monitor
 
 on:
   schedule:
-    - cron: '30 0 * * *'
+    # Beijing Time (UTC+8): 12:00 and 00:00 daily
+    - cron: '0 4,16 * * *'
   workflow_dispatch:
 
 permissions:
@@ -24,16 +25,17 @@ jobs:
           git config user.email "CatEacc@users.noreply.github.com"
           git add SNI_STATUS.md
           if ! git diff --cached --quiet; then
-            git commit -m "chore(sni): daily REALITY SNI pool health report ($(date -u +'%Y-%m-%d'))"
+            git commit -m "chore(sni): scheduled REALITY SNI pool health report ($(date -u +'%Y-%m-%d %H:%M UTC'))"
             git push
           else
             echo "No changes to commit."
           fi
 
-      - name: Notify Telegram on WARN or manual test
+      - name: Notify Telegram (Group Report + Admin WARN Alert)
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          TG_GROUP_ID: ${{ secrets.TG_GROUP_ID }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           python3 - << 'PY'
@@ -41,10 +43,11 @@ jobs:
           from pathlib import Path
 
           token = os.environ.get("TG_BOT_TOKEN", "").strip()
-          chat_id = os.environ.get("TG_CHAT_ID", "").strip()
+          admin_id = os.environ.get("TG_CHAT_ID", "").strip()
+          group_id = os.environ.get("TG_GROUP_ID", "").strip()
           event = os.environ.get("EVENT_NAME", "")
-          if not token or not chat_id:
-              print("TG secrets not set, skipping notification.")
+          if not token:
+              print("TG_BOT_TOKEN not set, skipping notification.")
               raise SystemExit(0)
 
           text = Path("SNI_STATUS.md").read_text(encoding="utf-8")
@@ -58,23 +61,39 @@ jobs:
                   if len(parts) >= 9:
                       warns.append(f"- {parts[0]} ({parts[1]}): {parts[8]}")
 
-          if not warns and event != "workflow_dispatch":
-              print("All SNI hosts PASS on scheduled run; silent as configured.")
-              raise SystemExit(0)
+          def send_tg(cid, msg):
+              data = urllib.parse.urlencode({
+                  "chat_id": cid,
+                  "text": msg,
+                  "disable_web_page_preview": "true",
+              }).encode()
+              req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data)
+              with urllib.request.urlopen(req, timeout=10) as resp:
+                  print(f"TG notify ({cid}) status:", resp.status)
 
-          lines = ["[CatEacc REALITY SNI 巡检告警]"]
-          if summary:
-              lines.append(summary)
-          if warns:
-              lines.append(f"异常站点 ({len(warns)}):")
-              lines.extend(warns[:15])
-          else:
-              lines.append("手动测试触发：当前全部站点 PASS，无异常。")
-          lines.append("详情: https://github.com/CatEacc/vps-xray-runbook/blob/main/SNI_STATUS.md")
+          # 1. Broadcast every run to the Telegram group
+          if group_id:
+              g_lines = ["[CatEacc REALITY SNI 定时巡检报告]"]
+              if summary:
+                  g_lines.append(summary)
+              if warns:
+                  g_lines.append(f"异常站点 ({len(warns)}):")
+                  g_lines.extend(warns[:15])
+              else:
+                  g_lines.append("全部候选非 CF 伪装站状态正常，可直接放心选用。")
+              g_lines.append("实时看板: https://github.com/CatEacc/vps-xray-runbook/blob/main/SNI_STATUS.md")
+              send_tg(group_id, "\n".join(g_lines))
 
-          msg = "\n".join(lines)
-          data = urllib.parse.urlencode({"chat_id": chat_id, "text": msg, "disable_web_page_preview": "true"}).encode()
-          req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data)
-          with urllib.request.urlopen(req, timeout=10) as resp:
-              print("TG notify status:", resp.status)
+          # 2. Alert admin privately ONLY when WARN > 0 (or manual test when group_id is unset)
+          if admin_id and (warns or (event == "workflow_dispatch" and not group_id)):
+              a_lines = ["[CatEacc REALITY SNI 巡检告警]"]
+              if summary:
+                  a_lines.append(summary)
+              if warns:
+                  a_lines.append(f"异常站点 ({len(warns)}):")
+                  a_lines.extend(warns[:15])
+              else:
+                  a_lines.append("手动测试触发：当前全部站点 PASS，无异常。")
+              a_lines.append("详情: https://github.com/CatEacc/vps-xray-runbook/blob/main/SNI_STATUS.md")
+              send_tg(admin_id, "\n".join(a_lines))
           PY
