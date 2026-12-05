@@ -107,7 +107,7 @@ bash reinstall.sh ubuntu 24.04 --password '你的新密码' && reboot
 
 * **方案 1：`VLESS + REALITY` / `VLESS Encryption`（支持一键中转家宽）**
   * 支持 RPRX 最新 **`XHTTP + REALITY`** 与全客户端通吃的 **`raw + REALITY + xtls-rprx-vision`**，端口回车默认 `443`（也可手填如 `8443` / 高位端口）；
-  * `pure.sh` 子模式 4 额外提供 **`VLESS Encryption`（后量子零 TLS 加密隧道）**：免域名、免证书、免 SNI，支持 `X25519`（短链接易扫码 + `ML-KEM-768` 临时后量子握手，推荐）与 `ML-KEM-768` 全栈后量子认证，适配新版 v2rayN / Clash Mihomo / 新版 Shadowrocket；
+  * `pure.sh` 子模式 4 额外提供 **`VLESS Encryption`（后量子加密隧道）**：适合**专线 / 中转机到海外家宽落地替代 SS-2022 / 内网穿透**（默认 `native` 模式属无伪装全加密流量，公网直连过墙抗 FET 仍首选 REALITY），支持 `X25519`（短链接易扫码 + `ML-KEM-768` 临时后量子握手，推荐）与 `ML-KEM-768` 全栈后量子认证，适配新版 v2rayN / Clash Mihomo / 新版 Shadowrocket；
   * 内置 **9 大地区 100% 纯本土 X25519 SNI 自动测速 + 全球 5 站兜底池**（附中文用途说明，零云厂商 / 零银行 / 零运营商 / 零敏感政府站），选中后自动执行 **实时四重复检**（`TLS 1.3 + H2` / 非 CF / 无国内 CDN / 中国大陆可达）；
   * 内置**家宽与住宅代理联动 + 同端口批量多客户（1-50）**：支持自定义节点前缀与客户备注、已有端口安全追加绝不覆盖老客户；支持自建 `SS-2022` 家宽落地（可粘贴 `ss://` 自动解析或 SSH 远程全自动部署）及**第三方静态住宅代理（SOCKS5 / HTTP）按用户精准分流**；部署与只读导出均自动附带 **Clash / Mihomo 单行 YAML**；面板锁死 `127.0.0.1` 并自动写入 `externalProxy` 防扫出 `localhost`。
 * **方案 2：`Cloudflare CDN 优选`（`VLESS + XHTTP + TLS`）**
