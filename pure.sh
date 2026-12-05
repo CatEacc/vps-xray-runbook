@@ -663,7 +663,7 @@ case "$MODE" in
         printf "  ${GREEN}[1]${R} ${WHITE}VLESS + XHTTP + REALITY${R} ${DIM}（RPRX 主推 H2/XMUX，适合新版 v2rayN/v2rayNG）${R}\n"
         printf "  ${GREEN}[2]${R} ${WHITE}VLESS + raw + REALITY + Vision${R} ${CYAN}（全客户端通吃，极低延迟）${R}\n"
         printf "  ${GREEN}[3]${R} ${WHITE}设为【海外住宅家宽落地机】${R} ${PINK}（高位端口 SS-2022，供前置机一键中转）${R}\n"
-        printf "  ${GREEN}[4]${R} ${WHITE}VLESS Encryption（后量子零 TLS 加密）${R} ${ORANGE}（ML-KEM-768/X25519 · 免域名免 SNI · 需新版 v2rayN/Mihomo/小火箭）${R}\n"
+        printf "  ${GREEN}[4]${R} ${WHITE}VLESS Encryption（后量子加密隧道）${R} ${ORANGE}（适合专线/中转落地替代 SS-2022 · 公网过墙仍首选 REALITY）${R}\n"
         read -rp "$(printf "  ${YELLOW}请选择子模式 [1-4] (回车默认 1，输入 0/q/exit 退出): ${R}")" SUBMODE
         check_exit_input "$SUBMODE"
         SUBMODE="${SUBMODE:-1}"
