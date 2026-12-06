@@ -1,9 +1,7 @@
 name: Daily REALITY SNI Pool Health Monitor
 
 on:
-  schedule:
-    # Beijing Time (UTC+8): 12:17 and 00:17 daily (off-peak to avoid top-of-hour queue delay)
-    - cron: '17 4,16 * * *'
+  # Triggered precisely at 12:00 and 00:00 (UTC+8) via Cloudflare Workers Cron Trigger
   workflow_dispatch:
 
 permissions:
