@@ -16,7 +16,8 @@
 
 set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
-trap 'rm -rf /tmp/setup_result.txt /tmp/xray-install /tmp/xui_install.log' EXIT
+SCRIPT_TMPDIR=$(mktemp -d /tmp/xray-setup.XXXXXX)
+trap 'rm -rf /tmp/setup_result.txt /tmp/xui_install.log "${SCRIPT_TMPDIR:-}"' EXIT
 
 XUI_VERSION="v3.12.0"
 XRAY_VERSION="v26.11.9"
@@ -1591,16 +1592,28 @@ fi
 systemctl stop x-ui 2>/dev/null || true
 
 rm -f /usr/local/x-ui/bin/*.bak
-mkdir -p /tmp/xray-install
-curl -fsSL -o /tmp/xray-install/xray.zip "https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip"
-python3 -m zipfile -e /tmp/xray-install/xray.zip /tmp/xray-install/
-chmod +x /tmp/xray-install/xray
-XRAY_VER_OUT=$(/tmp/xray-install/xray version)
+XRAY_DL_DIR="${SCRIPT_TMPDIR}/xray-install"
+mkdir -p "$XRAY_DL_DIR"
+XRAY_ZIP_URL="https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip"
+curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 -o "${XRAY_DL_DIR}/xray.zip" "$XRAY_ZIP_URL"
+if command -v sha256sum >/dev/null 2>&1 && curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 -o "${XRAY_DL_DIR}/xray.zip.dgst" "${XRAY_ZIP_URL}.dgst" 2>/dev/null; then
+    EXPECTED_SHA=$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' "${XRAY_DL_DIR}/xray.zip.dgst" | tr -d '\r\n ')
+    if [ -n "$EXPECTED_SHA" ]; then
+        ACTUAL_SHA=$(sha256sum "${XRAY_DL_DIR}/xray.zip" | awk '{print $1}')
+        if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "[错误] Xray-core 安装包 SHA256 校验失败 (期望: ${EXPECTED_SHA}, 实际: ${ACTUAL_SHA})"
+            exit 1
+        fi
+    fi
+fi
+python3 -m zipfile -e "${XRAY_DL_DIR}/xray.zip" "${XRAY_DL_DIR}/"
+chmod +x "${XRAY_DL_DIR}/xray"
+XRAY_VER_OUT=$("${XRAY_DL_DIR}/xray" version)
 [[ "$XRAY_VER_OUT" == *"$XRAY_VER_NUM"* ]]
-cp -f /tmp/xray-install/xray "${XRAY_BIN}.new" && chmod +x "${XRAY_BIN}.new" && mv -f "${XRAY_BIN}.new" "$XRAY_BIN"
-cp -f /tmp/xray-install/geoip.dat /usr/local/x-ui/bin/geoip.dat 2>/dev/null || true
-cp -f /tmp/xray-install/geosite.dat /usr/local/x-ui/bin/geosite.dat 2>/dev/null || true
-rm -rf /tmp/xray-install
+cp -f "${XRAY_DL_DIR}/xray" "${XRAY_BIN}.new" && chmod +x "${XRAY_BIN}.new" && mv -f "${XRAY_BIN}.new" "$XRAY_BIN"
+cp -f "${XRAY_DL_DIR}/geoip.dat" /usr/local/x-ui/bin/geoip.dat 2>/dev/null || true
+cp -f "${XRAY_DL_DIR}/geosite.dat" /usr/local/x-ui/bin/geosite.dat 2>/dev/null || true
+rm -rf "$XRAY_DL_DIR"
 
 mkdir -p /etc/x-ui
 if [ ! -f /etc/x-ui/panel_local.key ] || [ ! -f /etc/x-ui/panel_local.crt ]; then
@@ -2193,7 +2206,7 @@ if [ "$MODE" = "3" ]; then
         HY2_OBFS_PASS=$(awk '/^obfs:/{s="obfs";next} /^[^ ]/{s=""} s=="obfs" && /^[[:space:]]*password:[[:space:]]*/ {sub(/^[[:space:]]*password:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); print; exit}' /etc/hysteria/config.yaml | tr -d '\r\n' | sed 's/^["'\'']//; s/["'\'']$//' || true)
     fi
     if ! command -v hysteria >/dev/null 2>&1; then
-        bash <(curl -fsSL https://get.hy2.sh/)
+        bash <(curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 https://get.hy2.sh/)
     fi
     HY2_PIN=$(openssl x509 -in /etc/hysteria/server.crt -noout -sha256 -fingerprint | cut -d'=' -f2)
     HY2_PASS="${HY2_PASS:-$(openssl rand -base64 24 | tr -dc 'a-zA-Z0-9' | head -c 16)}"
