@@ -7,7 +7,8 @@
 # ==============================================================================
 set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
-trap 'rm -rf /tmp/pure_result.txt /tmp/xray-pure' EXIT
+SCRIPT_TMPDIR=$(mktemp -d /tmp/xray-pure.XXXXXX)
+trap 'rm -rf /tmp/pure_result.txt "${SCRIPT_TMPDIR:-}"' EXIT
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "[错误] 请使用 root 权限运行本脚本 (sudo bash pure.sh)"
@@ -1295,13 +1296,25 @@ case "$ARCH_INFO" in
     *) echo "[错误] 暂不支持架构: ${ARCH_INFO}"; exit 1 ;;
 esac
 
-mkdir -p /tmp/xray-pure "$XRAY_SHARE" /usr/local/etc/xray
-curl -fsSL -o /tmp/xray-pure/xray.zip "https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip"
-python3 -m zipfile -e /tmp/xray-pure/xray.zip /tmp/xray-pure/
-install -m 755 /tmp/xray-pure/xray "${XRAY_BIN}.new" && mv -f "${XRAY_BIN}.new" "$XRAY_BIN"
-install -m 644 /tmp/xray-pure/geoip.dat "${XRAY_SHARE}/geoip.dat"
-install -m 644 /tmp/xray-pure/geosite.dat "${XRAY_SHARE}/geosite.dat"
-rm -rf /tmp/xray-pure
+XRAY_DL_DIR="${SCRIPT_TMPDIR}/xray-dl"
+mkdir -p "$XRAY_DL_DIR" "$XRAY_SHARE" /usr/local/etc/xray
+XRAY_ZIP_URL="https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip"
+curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 -o "${XRAY_DL_DIR}/xray.zip" "$XRAY_ZIP_URL"
+if command -v sha256sum >/dev/null 2>&1 && curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 -o "${XRAY_DL_DIR}/xray.zip.dgst" "${XRAY_ZIP_URL}.dgst" 2>/dev/null; then
+    EXPECTED_SHA=$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' "${XRAY_DL_DIR}/xray.zip.dgst" | tr -d '\r\n ')
+    if [ -n "$EXPECTED_SHA" ]; then
+        ACTUAL_SHA=$(sha256sum "${XRAY_DL_DIR}/xray.zip" | awk '{print $1}')
+        if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "[错误] Xray-core 安装包 SHA256 校验失败 (期望: ${EXPECTED_SHA}, 实际: ${ACTUAL_SHA})"
+            exit 1
+        fi
+    fi
+fi
+python3 -m zipfile -e "${XRAY_DL_DIR}/xray.zip" "${XRAY_DL_DIR}/"
+install -m 755 "${XRAY_DL_DIR}/xray" "${XRAY_BIN}.new" && mv -f "${XRAY_BIN}.new" "$XRAY_BIN"
+install -m 644 "${XRAY_DL_DIR}/geoip.dat" "${XRAY_SHARE}/geoip.dat"
+install -m 644 "${XRAY_DL_DIR}/geosite.dat" "${XRAY_SHARE}/geosite.dat"
+rm -rf "$XRAY_DL_DIR"
 
 if [ "$IS_SYSTEMD" = "1" ]; then
     cat << 'EOF' > /etc/systemd/system/xray.service
