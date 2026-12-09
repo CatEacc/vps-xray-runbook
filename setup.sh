@@ -17,7 +17,16 @@
 set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 SCRIPT_TMPDIR=$(mktemp -d /tmp/xray-setup.XXXXXX)
-trap 'rm -rf /tmp/setup_result.txt /tmp/xui_install.log "${SCRIPT_TMPDIR:-}"' EXIT
+XUI_STOPPED_BY_SCRIPT=0
+cleanup_on_exit() {
+    local rc=$?
+    if [ "$rc" -ne 0 ] && [ "${XUI_STOPPED_BY_SCRIPT:-0}" = "1" ]; then
+        echo "[恢复] 检测到部署中途异常退出 (code=${rc})，正在自动拉起 x-ui 以防老客户断网..." >&2
+        systemctl start x-ui 2>/dev/null || true
+    fi
+    rm -rf /tmp/setup_result.txt /tmp/xui_install.log "${SCRIPT_TMPDIR:-}"
+}
+trap cleanup_on_exit EXIT
 
 XUI_VERSION="v3.12.0"
 XRAY_VERSION="v26.11.9"
@@ -989,15 +998,32 @@ else:
 if os.path.exists('/etc/hysteria/config.yaml'):
     hy_port = '8443'
     hy_pass = ''
+    hy_userpass = []
     hy_obfs_pass = ''
     hy_sni = ''
     section = ''
+    in_userpass = False
     for line in open('/etc/hysteria/config.yaml', encoding='utf-8', errors='ignore'):
         if line and not line[0].isspace():
             section = line.split(':', 1)[0].strip()
+            in_userpass = False
         ls = line.strip()
+        if not ls or ls.startswith('#'):
+            continue
         if ls.startswith('listen:'):
             hy_port = ls.split('#', 1)[0].rsplit(':', 1)[-1].strip().strip('"').strip("'")
+        elif section == 'auth' and ls.startswith('userpass:'):
+            in_userpass = True
+        elif section == 'auth' and in_userpass:
+            indent = len(line) - len(line.lstrip(' '))
+            if indent >= 4 and ':' in ls:
+                u_k, u_v = ls.split(':', 1)
+                u_k = u_k.strip().strip('"').strip("'")
+                u_v = u_v.split('#', 1)[0].strip().strip('"').strip("'")
+                if u_k and u_v:
+                    hy_userpass.append((u_k, u_v))
+            elif indent <= 2:
+                in_userpass = False
         elif ls.startswith('password:'):
             val = ls.split('#', 1)[0].split(':', 1)[1].strip().strip('"').strip("'")
             if section == 'obfs':
@@ -1026,20 +1052,28 @@ if os.path.exists('/etc/hysteria/config.yaml'):
             except Exception:
                 pass
     hy_sni = hy_sni or 'addons.mozilla.org'
-    if hy_pass:
+    hy_entries = [(f"Hysteria2-{uk}", f"{uk}:{uv}") for uk, uv in hy_userpass] if hy_userpass else ([("Hysteria2-PortHopping", hy_pass)] if hy_pass else [])
+    if hy_entries:
         # 自签证书需 insecure=1 / skip-cert-verify: true 跳过 CA 链校验，同时保留 pinSHA256 / fingerprint 严格锁定指纹
         obfs_q = f"&obfs=salamander&obfs-password={urllib.parse.quote(hy_obfs_pass, safe='')}" if hy_obfs_pass else ""
-        obfs_clash = f', obfs: salamander, obfs-password: "{hy_obfs_pass}"' if hy_obfs_pass else ""
-        hy_url = f"hysteria2://{urllib.parse.quote(hy_pass, safe='')}@{uri_ip}:{hy_port}?insecure=1&sni={hy_sni}&pinSHA256={pin}&mport=20000-50000{obfs_q}#Hysteria2-PortHopping"
-        print(f"  [Hysteria2] {hy_url}")
+        obfs_clash = f', obfs: salamander, obfs-password: {json.dumps(hy_obfs_pass, ensure_ascii=False)}' if hy_obfs_pass else ""
         fp_part = f', fingerprint: "{pin}"' if pin else ''
-        print(f'    [Clash/Mihomo] - {{name: "Hysteria2-PortHopping", type: hysteria2, server: "{server_ip}", port: {hy_port}, password: "{hy_pass}", ports: "20000-50000", sni: "{hy_sni}"{fp_part}{obfs_clash}, skip-cert-verify: true}}')
-        print_qr(hy_url)
-        if export_v6:
-            hy_url_v6 = hy_url.replace(f"@{uri_ip}:{hy_port}?", f"@[{server_ipv6}]:{hy_port}?", 1) + "-v6%E5%A4%87%E7%94%A8%E5%85%A5%E5%8F%A3"
-            print(f"  [Hysteria2-v6备用入口] {hy_url_v6}")
-            print(f'    [Clash/Mihomo] - {{name: "Hysteria2-PortHopping-v6备用入口", type: hysteria2, server: "{server_ipv6}", port: {hy_port}, password: "{hy_pass}", ports: "20000-50000", sni: "{hy_sni}"{fp_part}{obfs_clash}, skip-cert-verify: true}}')
-        found += 1
+        for hy_label, hy_cred in hy_entries:
+            if ':' in hy_cred and hy_userpass:
+                u_part, p_part = hy_cred.split(':', 1)
+                auth_uri = f"{urllib.parse.quote(u_part, safe='')}:{urllib.parse.quote(p_part, safe='')}"
+            else:
+                auth_uri = urllib.parse.quote(hy_cred, safe='')
+            hy_url = f"hysteria2://{auth_uri}@{uri_ip}:{hy_port}?insecure=1&sni={hy_sni}&pinSHA256={pin}&mport=20000-50000{obfs_q}#{urllib.parse.quote(hy_label, safe='')}"
+            print(f"  [{hy_label}] {hy_url}")
+            print(f'    [Clash/Mihomo] - {{name: {json.dumps(hy_label, ensure_ascii=False)}, type: hysteria2, server: "{server_ip}", port: {hy_port}, password: {json.dumps(hy_cred, ensure_ascii=False)}, ports: "20000-50000", sni: "{hy_sni}"{fp_part}{obfs_clash}, skip-cert-verify: true}}')
+            if len(hy_entries) <= 3:
+                print_qr(hy_url)
+            if export_v6:
+                hy_url_v6 = hy_url.replace(f"@{uri_ip}:{hy_port}?", f"@[{server_ipv6}]:{hy_port}?", 1) + "-v6%E5%A4%87%E7%94%A8%E5%85%A5%E5%8F%A3"
+                print(f"  [{hy_label}-v6备用入口] {hy_url_v6}")
+                print(f'    [Clash/Mihomo] - {{name: {json.dumps(hy_label + "-v6备用入口", ensure_ascii=False)}, type: hysteria2, server: "{server_ipv6}", port: {hy_port}, password: {json.dumps(hy_cred, ensure_ascii=False)}, ports: "20000-50000", sni: "{hy_sni}"{fp_part}{obfs_clash}, skip-cert-verify: true}}')
+            found += 1
 
 if not found:
     print("  (当前未检测到已启用的节点)")
@@ -1359,7 +1393,16 @@ table inet smtp_guard {
     }
 }
 EOF
-    nft -f /etc/nftables.d/smtp-guard.nft 2>/dev/null || true
+    if nft -f /etc/nftables.d/smtp-guard.nft 2>/dev/null; then
+        SMTP_GUARD_OK=1
+    else
+        SMTP_GUARD_OK=0
+        echo "  [警告] nftables 加载 smtp-guard 失败，尝试回退 iptables 封禁出站 TCP 25..." >&2
+        if command -v iptables >/dev/null 2>&1; then
+            iptables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || iptables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
+            ip6tables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
+        fi
+    fi
     cat << 'EOF' > /etc/systemd/system/smtp-guard.service
 [Unit]
 Description=Block Outbound TCP 25 (SMTP Anti-Spam)
@@ -1579,7 +1622,32 @@ if command -v crontab >/dev/null 2>&1; then
     (crontab -l 2>/dev/null | grep -v "/root/cert/ip" || true) | crontab - 2>/dev/null || true
 fi
 
-# 确保 x-ui.db 已完成首次建表迁移后立即停止服务，保证后续 SQLite 离线安全写入
+# 先完成 Xray 二进制下载与 SHA256 校验，再停 x-ui 写库，避免下载失败导致全机断网
+rm -f /usr/local/x-ui/bin/*.bak
+XRAY_DL_DIR="${SCRIPT_TMPDIR}/xray-install"
+mkdir -p "$XRAY_DL_DIR"
+XRAY_ZIP_URL="https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip"
+curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 -o "${XRAY_DL_DIR}/xray.zip" "$XRAY_ZIP_URL"
+if command -v sha256sum >/dev/null 2>&1; then
+    if curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 -o "${XRAY_DL_DIR}/xray.zip.dgst" "${XRAY_ZIP_URL}.dgst" 2>/dev/null; then
+        EXPECTED_SHA=$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' "${XRAY_DL_DIR}/xray.zip.dgst" | tr -d '\r\n ')
+        if [ -n "$EXPECTED_SHA" ]; then
+            ACTUAL_SHA=$(sha256sum "${XRAY_DL_DIR}/xray.zip" | awk '{print $1}')
+            if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+                echo "[错误] Xray-core 安装包 SHA256 校验失败 (期望: ${EXPECTED_SHA}, 实际: ${ACTUAL_SHA})"
+                exit 1
+            fi
+        fi
+    else
+        echo "[警告] 未能拉取 Xray-core .dgst 校验文件，已跳过 SHA256 校验（请留意网络环境）。" >&2
+    fi
+fi
+python3 -m zipfile -e "${XRAY_DL_DIR}/xray.zip" "${XRAY_DL_DIR}/"
+chmod +x "${XRAY_DL_DIR}/xray"
+XRAY_VER_OUT=$("${XRAY_DL_DIR}/xray" version)
+[[ "$XRAY_VER_OUT" == *"$XRAY_VER_NUM"* ]]
+
+# 确保 x-ui.db 已完成首次建表迁移后，于真正写库前停止服务，并在异常退出时由 trap 自动拉起
 if ! python3 -c "import sqlite3; c=sqlite3.connect('/etc/x-ui/x-ui.db'); assert c.execute(\"SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbounds'\").fetchone()" 2>/dev/null; then
     systemctl start x-ui 2>/dev/null || true
     for _ in $(seq 1 20); do
@@ -1589,27 +1657,10 @@ if ! python3 -c "import sqlite3; c=sqlite3.connect('/etc/x-ui/x-ui.db'); assert 
         sleep 0.5
     done
 fi
-systemctl stop x-ui 2>/dev/null || true
-
-rm -f /usr/local/x-ui/bin/*.bak
-XRAY_DL_DIR="${SCRIPT_TMPDIR}/xray-install"
-mkdir -p "$XRAY_DL_DIR"
-XRAY_ZIP_URL="https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip"
-curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 -o "${XRAY_DL_DIR}/xray.zip" "$XRAY_ZIP_URL"
-if command -v sha256sum >/dev/null 2>&1 && curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 -o "${XRAY_DL_DIR}/xray.zip.dgst" "${XRAY_ZIP_URL}.dgst" 2>/dev/null; then
-    EXPECTED_SHA=$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' "${XRAY_DL_DIR}/xray.zip.dgst" | tr -d '\r\n ')
-    if [ -n "$EXPECTED_SHA" ]; then
-        ACTUAL_SHA=$(sha256sum "${XRAY_DL_DIR}/xray.zip" | awk '{print $1}')
-        if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
-            echo "[错误] Xray-core 安装包 SHA256 校验失败 (期望: ${EXPECTED_SHA}, 实际: ${ACTUAL_SHA})"
-            exit 1
-        fi
-    fi
+if systemctl is-active --quiet x-ui 2>/dev/null; then
+    XUI_STOPPED_BY_SCRIPT=1
 fi
-python3 -m zipfile -e "${XRAY_DL_DIR}/xray.zip" "${XRAY_DL_DIR}/"
-chmod +x "${XRAY_DL_DIR}/xray"
-XRAY_VER_OUT=$("${XRAY_DL_DIR}/xray" version)
-[[ "$XRAY_VER_OUT" == *"$XRAY_VER_NUM"* ]]
+systemctl stop x-ui 2>/dev/null || true
 cp -f "${XRAY_DL_DIR}/xray" "${XRAY_BIN}.new" && chmod +x "${XRAY_BIN}.new" && mv -f "${XRAY_BIN}.new" "$XRAY_BIN"
 cp -f "${XRAY_DL_DIR}/geoip.dat" /usr/local/x-ui/bin/geoip.dat 2>/dev/null || true
 cp -f "${XRAY_DL_DIR}/geosite.dat" /usr/local/x-ui/bin/geosite.dat 2>/dev/null || true
@@ -1909,7 +1960,7 @@ if mode == '1' and submode == '3':
     print(f"SS_IP={server_ip}")
     print(f"SS_PORT={port}")
     print(f"SS_PASS={real_pass}")
-    print(f'CLASH_YAML_ITEM=Residential-SS2022|- {{name: "Residential-SS2022", type: ss, server: "{server_ip}", port: {port}, cipher: "2022-blake3-aes-256-gcm", password: "{real_pass}", udp: true}}')
+    print(f'CLASH_YAML_ITEM=Residential-SS2022\t- {{name: "Residential-SS2022", type: ss, server: "{server_ip}", port: {port}, cipher: "2022-blake3-aes-256-gcm", password: "{real_pass}", udp: true}}')
 
 elif mode == '1':
     out = subprocess.check_output([xray_bin, 'x25519'], text=True)
@@ -1959,14 +2010,14 @@ elif mode == '1':
     _sid_act = (_rs_act.get('shortIds') or [sid])[0]
     for idx_c, cl in enumerate(batch_cls):
         _, cl_link = build_link_from_row(rem_actual, port, proto_actual, s_raw, st_raw, client_override=cl)
-        print(f"SHARE_LINK_ITEM={cl['email']}|{cl_link}")
+        em_clean = cl['email'].replace('\t', ' ').replace('\r', '').replace('\n', '')
+        print(f"SHARE_LINK_ITEM={em_clean}\t{cl_link}")
         if _st_act.get('network', net) != 'xhttp':
-            safe_em = cl['email'].replace('"', '\\"')
             fl_y = f", flow: {cl.get('flow')}" if cl.get('flow') else ""
-            print(f'CLASH_YAML_ITEM={cl["email"]}|- {{name: "{safe_em}", type: vless, server: "{server_ip}", port: {port}, uuid: "{cl["id"]}", udp: true, tls: true{fl_y}, servername: "{_sni_act}", reality-opts: {{public-key: "{_pbk_act}", short-id: "{_sid_act}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
-            loon_nm = cl['email'].replace('=', '-').replace(',', '-')
+            print(f'CLASH_YAML_ITEM={em_clean}\t- {{name: {json.dumps(em_clean, ensure_ascii=False)}, type: vless, server: "{server_ip}", port: {port}, uuid: "{cl["id"]}", udp: true, tls: true{fl_y}, servername: "{_sni_act}", reality-opts: {{public-key: "{_pbk_act}", short-id: "{_sid_act}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
+            loon_nm = em_clean.replace('=', '-').replace(',', '-')
             fl_l = f", flow={cl.get('flow')}" if cl.get('flow') else ""
-            print(f'LOON_ITEM={cl["email"]}|{loon_nm} = VLESS, {server_ip}, {port}, "{cl["id"]}", transport=tcp{fl_l}, public-key="{_pbk_act}", short-id={_sid_act}, over-tls=true, sni={_sni_act}, tls-profile=chrome147, udp=true')
+            print(f'LOON_ITEM={em_clean}\t{loon_nm} = VLESS, {server_ip}, {port}, "{cl["id"]}", transport=tcp{fl_l}, public-key="{_pbk_act}", short-id={_sid_act}, over-tls=true, sni={_sni_act}, tls-profile=chrome147, udp=true')
         if idx_c == 0 and len(batch_cls) == 1:
             print(f"SHARE_LINK={cl_link}")
 
@@ -2001,7 +2052,8 @@ elif mode == '2':
     print("RESULT_TYPE=LINK")
     for idx_c, cl in enumerate(batch_cls):
         _, cl_link = build_link_from_row(rem_actual, port, proto_actual, s_raw, st_raw, client_override=cl)
-        print(f"SHARE_LINK_ITEM={cl['email']}|{cl_link}")
+        em_clean = cl['email'].replace('\t', ' ').replace('\r', '').replace('\n', '')
+        print(f"SHARE_LINK_ITEM={em_clean}\t{cl_link}")
         if idx_c == 0 and len(batch_cls) == 1:
             print(f"SHARE_LINK={cl_link}")
 
@@ -2085,6 +2137,14 @@ if relay_tag and inbound_tag_for_relay:
         custom_rules.insert(0, {'type': 'field', 'user': locals()['relay_new_emails'], 'outboundTag': relay_tag})
     else:
         custom_rules.append({'type': 'field', 'inboundTag': [inbound_tag_for_relay], 'outboundTag': relay_tag})
+elif (not relay_tag) and inbound_tag_for_relay and locals().get('relay_reused_port') and locals().get('relay_new_emails'):
+    # 复用已绑整端口落地的端口时，若本次新客户明确选直连，前置按用户直连规则防止被静默劫持进老落地
+    has_inb_relay = any(
+        r.get('inboundTag') == [inbound_tag_for_relay] and str(r.get('outboundTag', '')).startswith('out-res')
+        for r in custom_rules
+    )
+    if has_inb_relay:
+        custom_rules.insert(0, {'type': 'field', 'user': locals()['relay_new_emails'], 'outboundTag': 'direct'})
 
 has_relay_rule = any(str(r.get('outboundTag', '')).startswith('out-res') for r in custom_rules)
 base_rules = [
@@ -2229,7 +2289,7 @@ if [ "$MODE" = "3" ]; then
 #   down: 100 mbps"
     fi
 
-    if [[ "$ENABLE_RELAY" =~ ^[Yy]$ ]] && [ -n "$RES_IP" ] && [ -n "$RES_PORT" ] && [ -n "$RES_SS_PASS" ]; then
+    if [[ "$ENABLE_RELAY" =~ ^[Yy]$ ]] && [ -n "$RES_IP" ] && [ -n "$RES_PORT" ] && { [ "${RES_PROTO:-ss}" = "socks" ] || [ "${RES_PROTO:-ss}" = "http" ] || [ -n "$RES_SS_PASS" ]; }; then
         ACL_GEOIP_LINE=""
         ACL_CN_LINE=""
         OUTBOUND_BLOCK="outbounds:
@@ -2270,7 +2330,11 @@ if [ "$MODE" = "3" ]; then
   salamander:
     password: \"${HY2_OBFS_PASS}\""
     fi
-    if [ "${CLIENT_COUNT:-1}" -le 1 ] && [ -z "${CLIENT_REMARKS:-}" ]; then
+    HY2_HAS_USERPASS=0
+    if [ -f /etc/hysteria/config.yaml ] && grep -q "type: userpass" /etc/hysteria/config.yaml; then
+        HY2_HAS_USERPASS=1
+    fi
+    if [ "${CLIENT_COUNT:-1}" -le 1 ] && [ -z "${CLIENT_REMARKS:-}" ] && [ "$HY2_HAS_USERPASS" -eq 0 ]; then
         HY2_AUTH_BLOCK="auth:
   type: password
   password: \"$(printf '%s' "$HY2_PASS" | sed 's/\\/\\\\/g; s/"/\\"/g')\""
@@ -2278,13 +2342,15 @@ if [ "$MODE" = "3" ]; then
         HY2_PASS_ENC=$(HY2_PASS="$HY2_PASS" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_PASS'], safe=''))")
         HY2_REM_ENC=$(HY2_REM="${HY2_PRE}-${HY2_RAND_SUF}" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_REM'], safe=''))")
         HY2_LINK="hysteria2://${HY2_PASS_ENC}@${URI_HOST}:${LISTEN_PORT}?insecure=${HY2_INSEC}&sni=${HY2_SNI}&pinSHA256=${HY2_PIN}&mport=20000-50000${HY2_OBFS_Q}#${HY2_REM_ENC}"
-        printf '%s\n' "- {name: \"${HY2_PRE}-${HY2_RAND_SUF}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${HY2_PASS}\", ports: \"20000-50000\", sni: \"${HY2_SNI}\", fingerprint: \"${HY2_PIN}\"${HY2_OBFS_CLASH}, skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
+        HY2_SAFE_NAME=$(printf '%s' "${HY2_PRE}-${HY2_RAND_SUF}" | sed 's/\\/\\\\/g; s/"/\\"/g')
+        HY2_SAFE_PASS=$(printf '%s' "${HY2_PASS}" | sed 's/\\/\\\\/g; s/"/\\"/g')
+        printf '%s\n' "- {name: \"${HY2_SAFE_NAME}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${HY2_SAFE_PASS}\", ports: \"20000-50000\", sni: \"${HY2_SNI}\", fingerprint: \"${HY2_PIN}\"${HY2_OBFS_CLASH}, skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
     else
         HY2_AUTH_BLOCK="auth:
   type: userpass
   userpass:"
         # 保留现有 userpass 中的历史客户（若存在）
-        if [ -f /etc/hysteria/config.yaml ] && grep -q "type: userpass" /etc/hysteria/config.yaml; then
+        if [ "$HY2_HAS_USERPASS" -eq 1 ]; then
             OLD_UP=$(awk '/userpass:/{f=1;next} /^[^ ]/{f=0} f && /^    [^ ]+:/{print}' /etc/hysteria/config.yaml || true)
             [ -n "$OLD_UP" ] && HY2_AUTH_BLOCK="${HY2_AUTH_BLOCK}
 ${OLD_UP}"
@@ -2292,17 +2358,18 @@ ${OLD_UP}"
         IFS=',' read -r -a _HY2_REMS <<< "$(printf '%s' "${CLIENT_REMARKS:-}" | tr '，' ',')"
         for ((_hi=0; _hi<CLIENT_COUNT; _hi++)); do
             _hsuf="${_HY2_REMS[$_hi]:-}"
-            _hsuf=$(printf "%s" "$_hsuf" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')
+            _hsuf=$(printf "%s" "$_hsuf" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g' | tr '\t\r\n' '   ')
             [ -z "$_hsuf" ] && _hsuf=$(tr -dc 'a-z' </dev/urandom 2>/dev/null | head -c 8 || printf "u%02d" "$_hi")
             _huser="u$(tr -dc 'a-z0-9' </dev/urandom 2>/dev/null | head -c 6 || printf "%04d" "$_hi")"
             _hpass=$(openssl rand -base64 16 | tr -dc 'A-Za-z0-9' | head -c 20)
             HY2_AUTH_BLOCK="${HY2_AUTH_BLOCK}
     ${_huser}: \"${_hpass}\""
-            _hlabel="${HY2_PRE}-${_hsuf}"
+            _hlabel=$(printf '%s' "${HY2_PRE}-${_hsuf}" | tr '\t\r\n' '   ')
             _hrem_enc=$(HY2_REM="$_hlabel" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_REM'], safe=''))")
             _hlink="hysteria2://${_huser}:${_hpass}@${URI_HOST}:${LISTEN_PORT}?insecure=${HY2_INSEC}&sni=${HY2_SNI}&pinSHA256=${HY2_PIN}&mport=20000-50000${HY2_OBFS_Q}#${_hrem_enc}"
-            printf "%s|%s\n" "$_hlabel" "$_hlink" >> "$HY2_LINKS_FILE"
-            printf '%s\n' "- {name: \"${_hlabel}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${_huser}:${_hpass}\", ports: \"20000-50000\", sni: \"${HY2_SNI}\", fingerprint: \"${HY2_PIN}\"${HY2_OBFS_CLASH}, skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
+            printf "%s\t%s\n" "$_hlabel" "$_hlink" >> "$HY2_LINKS_FILE"
+            _hlabel_safe=$(printf '%s' "$_hlabel" | sed 's/\\/\\\\/g; s/"/\\"/g')
+            printf '%s\n' "- {name: \"${_hlabel_safe}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${_huser}:${_hpass}\", ports: \"20000-50000\", sni: \"${HY2_SNI}\", fingerprint: \"${HY2_PIN}\"${HY2_OBFS_CLASH}, skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
             if [ "$CLIENT_COUNT" -eq 1 ]; then
                 HY2_LINK="$_hlink"
             fi
@@ -2380,6 +2447,7 @@ if command -v crontab >/dev/null 2>&1; then
 fi
 systemctl enable --now x-ui
 systemctl restart x-ui
+XUI_STOPPED_BY_SCRIPT=0
 
 PANEL_PORT=$(python3 -c "import sqlite3; r=sqlite3.connect('/etc/x-ui/x-ui.db').execute(\"SELECT value FROM settings WHERE key='webPort' LIMIT 1\").fetchone(); print(r[0].strip() if r and r[0] else '54321')" 2>/dev/null | tr -dc '0-9' || true)
 PANEL_PORT="${PANEL_PORT:-54321}"
@@ -2432,7 +2500,7 @@ if [ -f /tmp/setup_result.txt ]; then
         if [ "$LINK_COUNT" -le 1 ]; then
             printf "  ${GREEN}【客户端导入链接】${R}${DIM}（请先关掉客户端顶部总开关再测速！）：${R}\n"
             SHARE_URL=$(grep "^SHARE_LINK=" /tmp/setup_result.txt | cut -d'=' -f2- || true)
-            [ -z "$SHARE_URL" ] && SHARE_URL=$(grep "^SHARE_LINK_ITEM=" /tmp/setup_result.txt | head -n 1 | cut -d'|' -f2- || true)
+            [ -z "$SHARE_URL" ] && SHARE_URL=$(grep "^SHARE_LINK_ITEM=" /tmp/setup_result.txt | head -n 1 | cut -f2- || true)
             printf "  ${WHITE}%s${R}\n" "${SHARE_URL}"
             if command -v qrencode >/dev/null 2>&1 && [ -n "$SHARE_URL" ]; then
                 printf "  ${CYAN}【手机扫码导入（Shadowrocket / v2rayNG / Stash）】：${R}\n"
@@ -2449,7 +2517,7 @@ if [ -f /tmp/setup_result.txt ]; then
         else
             printf "  ${GREEN}【本次批量生成 %s 个客户链接】${R}${DIM}（已自动追加至端口 %s，不覆盖原客户）：${R}\n" "${LINK_COUNT}" "${LISTEN_PORT}"
             IDX_L=0
-            while IFS='|' read -r _em _url; do
+            while IFS=$'\t' read -r _em _url; do
                 _em="${_em#SHARE_LINK_ITEM=}"
                 [ -z "$_url" ] && continue
                 IDX_L=$((IDX_L + 1))
@@ -2463,14 +2531,14 @@ if [ -f /tmp/setup_result.txt ]; then
     fi
     if grep -q "^CLASH_YAML_ITEM=" /tmp/setup_result.txt; then
         printf "\n  ${CYAN}【Clash / Mihomo 节点配置（直接复制贴入 proxies，可搭配 vps-clash-runbook 零泄露分流）】：${R}\n"
-        while IFS='|' read -r _cem _cy; do
+        while IFS=$'\t' read -r _cem _cy; do
             [ -z "$_cy" ] && continue
             printf "  ${WHITE}%s${R}\n" "$_cy"
         done < <(grep "^CLASH_YAML_ITEM=" /tmp/setup_result.txt)
     fi
     if grep -q "^LOON_ITEM=" /tmp/setup_result.txt; then
         printf "\n  ${CYAN}【Loon 原生节点配置（已适配 Xray v26 REALITY，直接贴入 [Proxy]）】：${R}\n"
-        while IFS='|' read -r _lem _ly; do
+        while IFS=$'\t' read -r _lem _ly; do
             [ -z "$_ly" ] && continue
             printf "  ${WHITE}%s${R}\n" "$_ly"
         done < <(grep "^LOON_ITEM=" /tmp/setup_result.txt)
@@ -2491,7 +2559,7 @@ if [ -f /tmp/hy2_links.txt ] && [ "${CLIENT_COUNT:-1}" -gt 1 ]; then
     printf "${DIM}------------------------------------------------------------------${R}\n"
     printf "  ${PINK}【本次批量生成 %s 个 Hysteria 2 客户链接】：${R}\n" "${CLIENT_COUNT}"
     IDX_H=0
-    while IFS='|' read -r _hl _hu; do
+    while IFS=$'\t' read -r _hl _hu; do
         [ -z "$_hu" ] && continue
         IDX_H=$((IDX_H + 1))
         printf "  ${CYAN}[%d] %s${R}\n  ${WHITE}%s${R}\n" "$IDX_H" "$_hl" "$_hu"
