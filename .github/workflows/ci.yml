@@ -82,7 +82,8 @@ jobs:
 
       - name: End-to-end & property regression tests (GENPY + port-reuse + special remarks)
         run: |
-          python3 - << 'PY'
+          sudo mkdir -p /usr/local/etc/xray
+          sudo python3 - << 'PY'
           import json, os, re, subprocess, tempfile
 
           pure_src = open("pure.sh", encoding="utf-8").read()
@@ -90,11 +91,12 @@ jobs:
 
           with tempfile.TemporaryDirectory() as td:
               cfg_p = os.path.join(td, "config.json")
-              meta_p = os.path.join(td, ".client_meta.json")
+              meta_p = "/usr/local/etc/xray/.client_meta.json"
+              if os.path.exists(meta_p):
+                  os.remove(meta_p)
               base_env = os.environ.copy()
               base_env.update({
                   "XRAY_CFG": cfg_p,
-                  "META_PATH": meta_p,
                   "XRAY_BIN": "/tmp/xray-ci/xray",
                   "SERVER_IP": "203.0.113.10",
                   "XRAY_BUF": "32",
@@ -102,18 +104,18 @@ jobs:
                   "SUBMODE": "2",
                   "LISTEN_PORT": "443",
                   "REALITY_SNI": "www.gentoo.org",
+                  "ENABLE_MLDSA65": "n",
+                  "ENABLE_ANTISTEAL": "n",
                   "CF_DOMAIN": "",
                   "ENABLE_RELAY": "y",
                   "RES_PROTO": "socks",
                   "RES_IP": "198.51.100.5",
                   "RES_PORT": "1080",
                   "RES_USER": "",
-                  "RES_PASS": "",
+                  "RES_SS_PASS": "",
                   "NODE_PREFIX": "VIP|Node",
                   "CLIENT_COUNT": "1",
                   "CLIENT_REMARKS": 'cust"1',
-                  "USE_PQ": "n",
-                  "USE_ANTISTEAL": "n",
               })
               out1 = subprocess.check_output(["python3", "-c", genpy], env=base_env, text=True)
               assert "SHARE_LINK_ITEM=VIP|Node-cust\"1\tvless://" in out1, out1
