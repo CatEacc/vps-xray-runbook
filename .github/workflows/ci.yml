@@ -79,3 +79,56 @@ jobs:
           subprocess.check_call(["/tmp/xray-ci/xray", "run", "-test", "-config", "/tmp/test_cfg.json"])
           print("config.example.json passed Xray-core v26.11.9 run -test")
           PY
+
+      - name: End-to-end & property regression tests (GENPY + port-reuse + special remarks)
+        run: |
+          python3 - << 'PY'
+          import json, os, re, subprocess, tempfile
+
+          pure_src = open("pure.sh", encoding="utf-8").read()
+          genpy = re.search(r"python3\s+-\s*<<\s*'GENPY'[^\n]*\n(.*?)\nGENPY\b", pure_src, re.S).group(1)
+
+          with tempfile.TemporaryDirectory() as td:
+              cfg_p = os.path.join(td, "config.json")
+              meta_p = os.path.join(td, ".client_meta.json")
+              base_env = os.environ.copy()
+              base_env.update({
+                  "XRAY_CFG": cfg_p,
+                  "META_PATH": meta_p,
+                  "XRAY_BIN": "/tmp/xray-ci/xray",
+                  "SERVER_IP": "203.0.113.10",
+                  "XRAY_BUF": "32",
+                  "MODE": "1",
+                  "SUBMODE": "2",
+                  "LISTEN_PORT": "443",
+                  "REALITY_SNI": "www.gentoo.org",
+                  "CF_DOMAIN": "",
+                  "ENABLE_RELAY": "y",
+                  "RES_PROTO": "socks",
+                  "RES_IP": "198.51.100.5",
+                  "RES_PORT": "1080",
+                  "RES_USER": "",
+                  "RES_PASS": "",
+                  "NODE_PREFIX": "VIP|Node",
+                  "CLIENT_COUNT": "1",
+                  "CLIENT_REMARKS": 'cust"1',
+                  "USE_PQ": "n",
+                  "USE_ANTISTEAL": "n",
+              })
+              out1 = subprocess.check_output(["python3", "-c", genpy], env=base_env, text=True)
+              assert "SHARE_LINK_ITEM=VIP|Node-cust\"1\tvless://" in out1, out1
+              assert "CLASH_YAML_ITEM=" in out1 and '\\"1' in out1, out1
+
+              # Re-run on same port with ENABLE_RELAY=n & deleted meta_p: must derive pbk & NOT hijack direct user
+              os.remove(meta_p)
+              env2 = base_env.copy()
+              env2.update({"ENABLE_RELAY": "n", "CLIENT_REMARKS": "direct_bob"})
+              out2 = subprocess.check_output(["python3", "-c", genpy], env=env2, text=True)
+              assert "REUSED_EXISTING=1" in out2, out2
+              assert "pbk=&" not in out2 and "pbk=" in out2, out2
+              cfg = json.load(open(cfg_p, encoding="utf-8"))
+              rules = cfg["routing"]["rules"]
+              assert any(r.get("outboundTag") == "direct" and "VIP|Node-direct_bob" in (r.get("user") or []) for r in rules), rules
+              subprocess.check_call(["/tmp/xray-ci/xray", "run", "-test", "-config", cfg_p])
+              print("GENPY end-to-end + port-reuse direct-vs-relay + pbk derivation + special-char remark tests OK")
+          PY
