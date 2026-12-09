@@ -72,8 +72,11 @@
     {
       "tag": "direct",
       "protocol": "freedom",
-      "settings": {
-        "domainStrategy": "UseIPv4"
+      "settings": {},
+      "streamSettings": {
+        "sockopt": {
+          "domainStrategy": "UseIPv4"
+        }
       }
     },
     {
@@ -107,7 +110,9 @@
       {
         "type": "field",
         "domain": [
-          "geosite:google"
+          "domain:dl.google.com",
+          "domain:gvt1.com",
+          "domain:gvt2.com"
         ],
         "outboundTag": "direct"
       },

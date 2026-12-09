@@ -902,7 +902,7 @@ for inb in cfg.get("inbounds", []):
             elif sec == "tls":
                 host = st.get("tlsSettings", {}).get("serverName") or m_tag.get("host", "cf.example.com")
                 conn_host = host
-                q += [f"sni={host}", f"host={host}", "fp=chrome"]
+                q += [f"sni={host}", f"host={host}", "alpn=h2", "fp=chrome"]
             if net == "xhttp":
                 xh = st.get("xhttpSettings", {})
                 q += [f"path={urllib.parse.quote(xh.get('path', '/vless-xhttp'), safe='')}", f"mode={xh.get('mode', 'auto')}"]
@@ -920,6 +920,9 @@ for inb in cfg.get("inbounds", []):
                 if clash_line:
                     clash_v6 = clash_line.replace(f'name: "{safe_nm}"', f'name: "{safe_nm}-v6备用入口"', 1).replace(f'server: "{ip}"', f'server: "{server_ipv6}"', 1)
                     print(f"    [Clash/Mihomo] {clash_v6}")
+            if sec == "tls" and net == "xhttp":
+                opt_link = link.replace(f"@{conn_host}:{port}?", f"@www.visa.com.hk:{port}?", 1) + "-CF%E4%BC%98%E9%80%89"
+                print(f"  [{cl_label}-CF优选] {opt_link}")
             found += 1
     elif proto == "shadowsocks":
         method = s.get("method", "2022-blake3-aes-256-gcm")
@@ -1124,7 +1127,7 @@ if [ ! -f /swapfile ]; then
         fi
     fi
 fi
-if swapon --show=NAME --noheadings 2>/dev/null | grep -qx "/swapfile"; then
+if grep -q "^/swapfile " /proc/swaps 2>/dev/null; then
     grep -q "/swapfile" /etc/fstab || echo "/swapfile none swap sw,nofail 0 0" >> /etc/fstab
 fi
 
@@ -1153,7 +1156,12 @@ if command -v fail2ban-server >/dev/null 2>&1; then
     SSH_PORTS=$( (sshd -T 2>/dev/null || true) | awk '$1=="port"{print $2}' | paste -sd, - )
     SSH_PORTS="${SSH_PORTS:-22}"
     F2B_BACKEND="auto"
-    [ "$IS_SYSTEMD" = "1" ] && F2B_BACKEND="systemd"
+    F2B_LOGPATH=""
+    if [ "$IS_SYSTEMD" = "1" ]; then
+        F2B_BACKEND="systemd"
+    elif [ -f /var/log/messages ] && [ ! -f /var/log/auth.log ]; then
+        F2B_LOGPATH="logpath = /var/log/messages"
+    fi
     cat << EOF > /etc/fail2ban/jail.local
 [DEFAULT]
 bantime = 86400
@@ -1168,6 +1176,7 @@ backend = $F2B_BACKEND
 enabled = true
 port = $SSH_PORTS
 mode = aggressive
+$F2B_LOGPATH
 EOF
     svc_enable_now fail2ban
     svc_restart fail2ban >/dev/null 2>&1 || true
@@ -1185,7 +1194,13 @@ table inet smtp_guard {
     }
 }
 EOF
-    nft -f /etc/nftables.d/smtp-guard.nft 2>/dev/null || true
+    if ! nft -f /etc/nftables.d/smtp-guard.nft 2>/dev/null; then
+        echo "  [警告] nftables 加载 smtp-guard 失败，尝试回退 iptables 封禁出站 TCP 25..." >&2
+        if command -v iptables >/dev/null 2>&1; then
+            iptables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || iptables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
+            ip6tables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
+        fi
+    fi
     NFT_BIN="$(command -v nft)"
     if [ "$IS_SYSTEMD" = "1" ]; then
         cat << EOF > /etc/systemd/system/smtp-guard.service
@@ -1220,6 +1235,10 @@ fi
 echo "[2/4] 写入按内存分档的高并发网络内核栈 (BBR + FQ + MPTCP=0)..."
 mkdir -p /etc/modules-load.d
 printf "tcp_bbr\nnf_conntrack\n" > /etc/modules-load.d/99-proxy.conf
+if [ "$IS_SYSTEMD" = "0" ] && [ -f /etc/modules ]; then
+    grep -qx "tcp_bbr" /etc/modules || echo "tcp_bbr" >> /etc/modules
+    grep -qx "nf_conntrack" /etc/modules || echo "nf_conntrack" >> /etc/modules
+fi
 modprobe tcp_bbr 2>/dev/null || true
 modprobe nf_conntrack 2>/dev/null || true
 
@@ -1232,10 +1251,12 @@ else
     RMEM_MAX=67108864; TCP_MAX=33554432; DEF_BUF=1048576; CONN_MAX=131072; XRAY_BUF=64
 fi
 
+OPT_PFX="-"
+[ "$IS_SYSTEMD" = "0" ] && OPT_PFX=""
 cat << EOF > /etc/sysctl.d/99-zzz-proxy-tuning.conf
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
--net.mptcp.enabled = 0
+${OPT_PFX}net.mptcp.enabled = 0
 net.core.somaxconn = 32768
 net.core.netdev_max_backlog = 16384
 net.ipv4.tcp_max_syn_backlog = 16384
@@ -1261,9 +1282,9 @@ net.ipv4.tcp_wmem = 4096 65536 $TCP_MAX
 net.ipv4.tcp_fastopen = 3
 net.ipv4.tcp_notsent_lowat = 16384
 net.ipv4.tcp_adv_win_scale = 1
--net.netfilter.nf_conntrack_max = $CONN_MAX
--net.netfilter.nf_conntrack_udp_timeout = 30
--net.netfilter.nf_conntrack_udp_timeout_stream = 60
+${OPT_PFX}net.netfilter.nf_conntrack_max = $CONN_MAX
+${OPT_PFX}net.netfilter.nf_conntrack_udp_timeout = 30
+${OPT_PFX}net.netfilter.nf_conntrack_udp_timeout_stream = 60
 net.ipv4.ip_forward = 1
 fs.file-max = 2097152
 vm.swappiness = 10
@@ -1580,7 +1601,28 @@ elif mode == "1":
         sni = (rs.get("serverNames") or [sni])[0]
         sid = (rs.get("shortIds") or [""])[0]
         pub = meta.get(tag, {}).get("pbk", "")
+        if not pub and rs.get("privateKey") and os.path.exists(xray_bin):
+            try:
+                _po = subprocess.check_output([xray_bin, "x25519", "-i", rs["privateKey"]], text=True)
+                for _ln in _po.splitlines():
+                    if "Public" in _ln or "Password" in _ln:
+                        pub = _ln.split(":", 1)[1].strip()
+                        break
+            except Exception:
+                pass
+        if not pub:
+            raise SystemExit(f"[错误] 复用 REALITY 入站 {tag} 时无法从 .client_meta.json 或 privateKey 推导公钥 pbk！")
         pq_verify = meta.get(tag, {}).get("pqv", "")
+        if not pq_verify and rs.get("mldsa65Seed") and os.path.exists(xray_bin):
+            try:
+                _qo = subprocess.check_output([xray_bin, "mldsa65", "-i", rs["mldsa65Seed"]], text=True)
+                for _ln in _qo.splitlines():
+                    if "Verify" in _ln:
+                        pq_verify = _ln.split(":", 1)[1].strip()
+                        break
+            except Exception:
+                pass
+        meta.setdefault(tag, {}).update({"pbk": pub, "pqv": pq_verify})
         print("REUSED_EXISTING=1")
     else:
         sid = secrets.token_hex(4)
@@ -1651,8 +1693,7 @@ elif mode == "1":
         lnk = f"vless://{c['id']}@{uri_ip}:{port}?{'&'.join(q)}#{urllib.parse.quote(c['email'])}"
         share_items.append((c["email"], lnk))
         if not is_xhttp:
-            safe_nm = c["email"].replace('"', '\\"')
-            clash_items.append((c["email"], f'- {{name: "{safe_nm}", type: vless, server: "{server_ip}", port: {port}, uuid: "{c["id"]}", udp: true, tls: true, flow: xtls-rprx-vision, servername: "{sni}", reality-opts: {{public-key: "{pub}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}'))
+            clash_items.append((c["email"], f'- {{name: {json.dumps(c["email"], ensure_ascii=False)}, type: vless, server: "{server_ip}", port: {port}, uuid: "{c["id"]}", udp: true, tls: true, flow: xtls-rprx-vision, servername: "{sni}", reality-opts: {{public-key: "{pub}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}'))
             loon_nm = c["email"].replace('=', '-').replace(',', '-')
             loon_items.append((c["email"], f'{loon_nm} = VLESS, {server_ip}, {port}, "{c["id"]}", transport=tcp, flow=xtls-rprx-vision, public-key="{pub}", short-id={sid}, over-tls=true, sni={sni}, tls-profile=chrome147, udp=true'))
     share_link = share_items[0][1] if len(share_items) == 1 else ""
@@ -1718,6 +1759,13 @@ if relay_valid:
         custom_rules.insert(0, {"type": "field", "user": new_client_emails, "outboundTag": ob_tag})
     else:
         custom_rules.append({"type": "field", "inboundTag": [tag], "outboundTag": ob_tag})
+elif reused_inb is not None and new_client_emails:
+    has_inb_relay = any(
+        r.get("inboundTag") == [tag] and str(r.get("outboundTag", "")).startswith("out-res-")
+        for r in custom_rules
+    )
+    if has_inb_relay:
+        custom_rules.insert(0, {"type": "field", "user": new_client_emails, "outboundTag": "direct"})
 
 valid_ob_tags = {x.get("tag") for x in outbounds if x.get("tag")}
 custom_rules = [r for r in custom_rules if not (str(r.get("outboundTag", "")).startswith("out-res-") and r.get("outboundTag") not in valid_ob_tags)]
@@ -1754,11 +1802,14 @@ with open(meta_path, "w", encoding="utf-8") as f:
     json.dump(meta, f, indent=2, ensure_ascii=False)
 os.chmod(meta_path, 0o600)
 for _em, _lnk in share_items:
-    print(f"SHARE_LINK_ITEM={_em}|{_lnk}")
+    _em_c = _em.replace("\t", " ").replace("\r", "").replace("\n", "")
+    print(f"SHARE_LINK_ITEM={_em_c}\t{_lnk}")
 for _em, _cy in clash_items:
-    print(f"CLASH_YAML_ITEM={_em}|{_cy}")
+    _em_c = _em.replace("\t", " ").replace("\r", "").replace("\n", "")
+    print(f"CLASH_YAML_ITEM={_em_c}\t{_cy}")
 for _em, _ly in loon_items:
-    print(f"LOON_ITEM={_em}|{_ly}")
+    _em_c = _em.replace("\t", " ").replace("\r", "").replace("\n", "")
+    print(f"LOON_ITEM={_em_c}\t{_ly}")
 if share_link:
     print("SHARE_LINK=" + share_link)
 GENPY
@@ -1876,7 +1927,7 @@ if [ -f /tmp/pure_result.txt ]; then
         echo "------------------------------------------------------------------"
         LINK_COUNT=$(grep -c "^SHARE_LINK_ITEM=" /tmp/pure_result.txt 2>/dev/null || echo 0)
         if [ "$LINK_COUNT" -le 1 ]; then
-            [ -z "$SHARE_URL" ] && SHARE_URL=$(grep "^SHARE_LINK_ITEM=" /tmp/pure_result.txt | head -n 1 | cut -d'|' -f2- || true)
+            [ -z "$SHARE_URL" ] && SHARE_URL=$(grep "^SHARE_LINK_ITEM=" /tmp/pure_result.txt | head -n 1 | cut -f2- || true)
             printf "  ${GREEN}【客户端导入链接】${R}${DIM}（请先关掉客户端顶部总开关再测速！）：${R}\n"
             printf "  ${WHITE}%s${R}\n" "${SHARE_URL}"
             if command -v qrencode >/dev/null 2>&1 && [ -n "$SHARE_URL" ]; then
@@ -1898,7 +1949,7 @@ if [ -f /tmp/pure_result.txt ]; then
         else
             printf "  ${GREEN}【本次批量生成 %s 个客户链接】${R}${DIM}（已自动追加至端口 %s，不覆盖原客户）：${R}\n" "${LINK_COUNT}" "${LISTEN_PORT}"
             IDX_L=0
-            while IFS='|' read -r _em _url; do
+            while IFS=$'\t' read -r _em _url; do
                 _em="${_em#SHARE_LINK_ITEM=}"
                 [ -z "$_url" ] && continue
                 IDX_L=$((IDX_L + 1))
@@ -1912,14 +1963,14 @@ if [ -f /tmp/pure_result.txt ]; then
     fi
     if grep -q "^CLASH_YAML_ITEM=" /tmp/pure_result.txt; then
         printf "\n  ${CYAN}【Clash / Mihomo 节点配置（直接复制贴入 proxies，可搭配 vps-clash-runbook 零泄露分流）】：${R}\n"
-        while IFS='|' read -r _cem _cy; do
+        while IFS=$'\t' read -r _cem _cy; do
             [ -z "$_cy" ] && continue
             printf "  ${WHITE}%s${R}\n" "$_cy"
         done < <(grep "^CLASH_YAML_ITEM=" /tmp/pure_result.txt)
     fi
     if grep -q "^LOON_ITEM=" /tmp/pure_result.txt; then
         printf "\n  ${CYAN}【Loon 原生节点配置（已适配 Xray v26 REALITY，直接贴入 [Proxy]）】：${R}\n"
-        while IFS='|' read -r _lem _ly; do
+        while IFS=$'\t' read -r _lem _ly; do
             [ -z "$_ly" ] && continue
             printf "  ${WHITE}%s${R}\n" "$_ly"
         done < <(grep "^LOON_ITEM=" /tmp/pure_result.txt)
