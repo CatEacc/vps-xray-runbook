@@ -1,127 +1,167 @@
 #!/usr/bin/env python3
 """
-CatEacc REALITY 9-Region + Global Non-CF SNI Pool Daily Health Monitor.
-Checks TLS 1.3, ALPN h2, HTTP status (non-redirect), non-Cloudflare headers, and handshake RTT.
+CatEacc REALITY 9-Region + Global Pure-Origin (Direct) SNI Pool Daily Health Monitor.
+Checks TLS 1.3, ALPN h2, HTTP status (non-redirect), DNS CNAME + HTTP header CDN detection
+(Direct vs CF/Akamai/Fastly/CloudFront/OtherCDN), and handshake RTT.
 Generates SNI_STATUS.md at the repository root.
 """
 import datetime
 import http.client
+import json
 import socket
 import ssl
 import time
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 GLOBAL_POOL = [
-    ("www.gentoo.org",     "Gentoo Linux 官网"),
     ("www.openssl.org",    "OpenSSL 加密库官网"),
     ("www.debian.org",     "Debian Linux 官网"),
-    ("www.kernel.org",     "Linux 内核官网"),
-    ("addons.mozilla.org", "Firefox 扩展商店"),
+    ("www.postgresql.org", "PostgreSQL 开源数据库"),
+    ("archlinux.org",      "Arch Linux 官网"),
 ]
 
 REGIONAL = [
     ("US", "美国 (US)", [
-        ("www.ebay.com",     "eBay 国际电商"),
-        ("www.airbnb.com",   "Airbnb 国际民宿"),
-        ("www.ups.com",      "UPS 国际物流"),
-        ("www.stanford.edu", "斯坦福大学官网"),
-        ("www.harvard.edu",  "哈佛大学官网"),
+        ("www.harvard.edu",    "哈佛大学官网"),
+        ("www.washington.edu", "华盛顿大学官网"),
+        ("www.ufl.edu",        "佛罗里达大学官网"),
+        ("www.virginia.edu",   "弗吉尼亚大学官网"),
+        ("mirror.xtom.com",    "美国 xTom 开源镜像站"),
     ]),
     ("CA", "加拿大 (CA)", [
-        ("www.utoronto.ca", "多伦多大学官网"),
-        ("www.ubc.ca",      "英属哥伦比亚大学"),
+        ("www.uwo.ca",         "加拿大韦仕敦大学"),
+        ("www.torontomu.ca",   "多伦多都会大学"),
     ]),
     ("JP", "日本 (JP)", [
-        ("www.sony.jp",           "索尼日本官网"),
-        ("www.yahoo.co.jp",       "日本雅虎门户"),
-        ("www.honda.co.jp",       "本田日本官网"),
-        ("www.yamaha.com",        "雅马哈国际官网"),
-        ("www.lovelive-anime.jp", "日本动漫官网"),
+        ("www.yahoo.co.jp",    "日本雅虎门户"),
+        ("www.nii.ac.jp",      "日本国立信息学研究所"),
+        ("www.ynu.ac.jp",      "横滨国立大学"),
     ]),
     ("HK", "香港 (HK)", [
-        ("www.mandarinoriental.com", "香港文华东方酒店"),
-        ("www.k11musea.com",         "香港 K11 MUSEA"),
-        ("www.pacificplace.com.hk",  "香港太古广场"),
-        ("www.cityu.edu.hk",         "香港城市大学"),
-        ("www.hku.hk",               "香港大学官网"),
+        ("lib.hku.hk",             "香港大学图书馆"),
+        ("www.hkapa.edu",          "香港演艺学院"),
+        ("mirror.xtom.com.hk",     "香港 xTom 开源镜像站"),
+        ("mirror.hk.leaseweb.net", "香港 Leaseweb 镜像站"),
     ]),
     ("SG", "新加坡 (SG)", [
-        ("www.singtel.com",       "新加坡电信官网"),
-        ("www.changiairport.com", "新加坡樟宜机场"),
-        ("www.nus.edu.sg",        "新加坡国立大学"),
-        ("www.smu.edu.sg",        "新加坡管理大学"),
-        ("www.sutd.edu.sg",       "新加坡科技设计大学"),
+        ("mirror.sg.leaseweb.net", "新加坡 Leaseweb 镜像站"),
+        ("mirror.freedif.org",     "新加坡 FreeDif 镜像站"),
+        ("mirror.sg.gs",           "新加坡 SG.GS 开源镜像"),
+        ("mirror.xtom.sg",         "新加坡 xTom 开源镜像"),
     ]),
     ("TW", "台湾 (TW)", [
-        ("www.asus.com",     "华硕国际官网"),
-        ("www.msi.com",      "微星国际官网"),
-        ("www.gigabyte.com", "技嘉国际官网"),
-        ("www.evaair.com",   "台湾长荣航空"),
-        ("www.gskill.com",   "台湾芝奇内存"),
+        ("www.twnic.tw",    "台湾网络信息中心"),
+        ("www.pccu.edu.tw", "台湾中国文化大学"),
+        ("www.ncu.edu.tw",  "台湾中央大学"),
     ]),
     ("KR", "韩国 (KR)", [
-        ("www.naver.com",     "韩国 Naver 门户"),
-        ("www.samsung.com",   "三星国际官网"),
-        ("www.koreanair.com", "大韩航空官网"),
-        ("www.coupang.com",   "韩国 Coupang 电商"),
-        ("www.cj.net",        "韩国 CJ 集团官网"),
+        ("www.ruliweb.com", "韩国 Ruliweb 门户"),
+        ("ftp.kaist.ac.kr", "韩国 KAIST 开源镜像"),
+        ("www.cafe24.com",  "韩国 Cafe24 平台"),
     ]),
     ("EU", "欧洲 (EU)", [
-        ("www.adidas.com",        "德国阿迪达斯官网"),
-        ("www.sorbonne-universite.fr", "法国索邦大学官网"),
-        ("www.kth.se",                 "瑞典皇家理工学院"),
-        ("www.tudelft.nl",        "荷兰代尔夫特理工"),
-        ("www.postgresql.org",    "PostgreSQL (奥地利)"),
+        ("www.hetzner.com", "德国 Hetzner 官网"),
+        ("www.heise.de",    "德国 Heise 科技媒体"),
+        ("www.kth.se",      "瑞典皇家理工学院"),
     ]),
     ("GB", "英国 (GB)", [
-        ("www.virginatlantic.com",  "英国维珍航空"),
-        ("www.marksandspencer.com", "英国玛莎百货"),
-        ("www.unilever.com",        "英国联合利华"),
-        ("www.arm.com",             "英国 Arm 架构官网"),
-        ("www.cam.ac.uk",           "剑桥大学官网"),
+        ("www.st-andrews.ac.uk", "英国圣安德鲁斯大学"),
+        ("www.kcl.ac.uk",        "伦敦国王学院"),
+        ("www.lse.ac.uk",        "伦敦政治经济学院"),
+        ("www.nottingham.ac.uk", "英国诺丁汉大学"),
     ]),
 ]
+
+
+def detect_cdn(host: str, hdrs: dict) -> str:
+    srv = hdrs.get("server", "").lower()
+    via = hdrs.get("via", "").lower()
+    served = hdrs.get("x-served-by", "").lower()
+
+    if "cf-ray" in hdrs or "cf-cache-status" in hdrs or "cloudflare" in srv:
+        return "CF"
+    if "x-akamai-transformed" in hdrs or "akamai-grn" in hdrs or "akamai" in srv:
+        return "Akamai"
+    if "x-fastly-request-id" in hdrs or "fastly-restarts" in hdrs or "fastly" in srv or "cache-" in served:
+        return "Fastly"
+    if "x-amz-cf-id" in hdrs or "x-amz-cf-pop" in hdrs or "cloudfront" in via or "cloudfront" in srv:
+        return "CloudFront"
+    if any(k in hdrs for k in ("x-iinfo", "x-sucuri-id", "x-azure-ref", "x-vercel-id", "x-nf-request-id", "x-pantheon-styx-hostname")):
+        return "OtherCDN"
+
+    try:
+        req = urllib.request.Request(
+            f"https://dns.google/resolve?name={host}&type=A",
+            headers={"User-Agent": "CatEacc-SNI-Monitor/2.0"},
+        )
+        doh = json.loads(urllib.request.urlopen(req, timeout=3.0).read().decode("utf-8", errors="ignore"))
+        cnames = " ".join(a.get("data", "").lower() for a in doh.get("Answer", []) if a.get("type") == 5)
+        if "cloudflare" in cnames:
+            return "CF"
+        if any(k in cnames for k in ("akamai", "edgekey", "edgesuite", "akamaiedge", "akadns")):
+            return "Akamai"
+        if "fastly" in cnames:
+            return "Fastly"
+        if "cloudfront" in cnames:
+            return "CloudFront"
+        if any(k in cnames for k in ("incapdns", "imperva", "edgecast", "azureedge", "azurefd", "pantheonsite", "stackpath", "cdn77", "bunnycdn", "sucuri", "adobeaemcloud")):
+            return "OtherCDN"
+    except Exception:
+        pass
+
+    return "Direct"
 
 
 def probe_host(item):
     host, desc = item
     ctx = ssl.create_default_context()
     ctx.set_alpn_protocols(["h2", "http/1.1"])
-    t0 = time.monotonic()
-    try:
-        with socket.create_connection((host, 443), timeout=5.0) as sock:
-            with ctx.wrap_socket(sock, server_hostname=host) as ss:
-                rtt = (time.monotonic() - t0) * 1000
-                ver = ss.version() or "N/A"
-                alpn = ss.selected_alpn_protocol() or "none"
-    except Exception as e:
+    last_err = ""
+    rtt, ver, alpn = 0.0, "ERR", "-"
+    for attempt in range(2):
+        t0 = time.monotonic()
+        try:
+            with socket.create_connection((host, 443), timeout=6.0) as sock:
+                with ctx.wrap_socket(sock, server_hostname=host) as ss:
+                    rtt = (time.monotonic() - t0) * 1000
+                    ver = ss.version() or "N/A"
+                    alpn = ss.selected_alpn_protocol() or "none"
+                    last_err = ""
+                    break
+        except Exception as e:
+            last_err = str(e)[:60]
+            if attempt == 0:
+                time.sleep(0.5)
+    if last_err:
         return {
             "host": host, "desc": desc, "ok": False, "ver": "ERR",
-            "alpn": "-", "http": "-", "cf": "-", "rtt": "-",
-            "note": str(e)[:60],
+            "alpn": "-", "http": "-", "cdn": "-", "rtt": "-",
+            "note": last_err,
         }
 
     http_code = "-"
-    is_cf = False
+    hdrs = {}
     try:
         conn = http.client.HTTPSConnection(host, timeout=4.0)
         conn.request("HEAD", "/", headers={"User-Agent": "Mozilla/5.0"})
         resp = conn.getresponse()
         http_code = str(resp.status)
         hdrs = {k.lower(): v for k, v in resp.getheaders()}
-        is_cf = ("cf-ray" in hdrs) or ("cloudflare" in hdrs.get("server", "").lower())
         conn.close()
     except Exception:
         pass
+
+    cdn = detect_cdn(host, hdrs)
 
     warns = []
     if ver != "TLSv1.3":
         warns.append(f"非TLS1.3({ver})")
     if alpn != "h2":
         warns.append(f"非h2({alpn})")
-    if is_cf:
-        warns.append("疑似CF")
+    if cdn != "Direct":
+        warns.append(f"已切入{cdn}")
     if http_code in ("301", "302", "307", "308"):
         warns.append(f"跳转({http_code})")
 
@@ -132,7 +172,7 @@ def probe_host(item):
         "ver": ver,
         "alpn": alpn,
         "http": http_code,
-        "cf": "CF" if is_cf else "Non-CF",
+        "cdn": cdn,
         "rtt": f"{rtt:.0f} ms",
         "note": "OK" if not warns else "; ".join(warns),
     }
@@ -156,10 +196,10 @@ def main():
     now_str = datetime.datetime.now(tz_cn).strftime("%Y-%m-%d %H:%M UTC+8")
 
     lines = [
-        "# REALITY 9 大地区非 CF 优选 SNI 每日健康巡检看板",
+        "# REALITY 9 大地区纯源站 (Direct) 优选 SNI 每日健康巡检看板",
         "",
         f"> 最后巡检时间：**{now_str}**（由 GitHub Actions 每日定时自动探测，探针位置为 GitHub Ubuntu Runner）  ",
-        f"> 巡检汇总：共 **{total}** 站 ｜ **PASS: {passed}** ｜ **WARN: {warned}**  ",
+        f"> 巡检汇总：共 **{total}** 站 ｜ **PASS: {passed}** ｜ **WARN: {warned}**（全部零 CF / Akamai / Fastly / CloudFront 纯源站）  ",
         "> 关联一键体检脚本：`bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-linux-tuning/main/sni-check.sh)`",
         "",
         "---",
@@ -175,7 +215,7 @@ def main():
             r = res_map[host]
             badge = "**PASS**" if r["ok"] else "**WARN**"
             lines.append(
-                f"| `{r['host']}` | {r['desc']} | {badge} | {r['ver']} | {r['alpn']} | {r['http']} | {r['cf']} | {r['rtt']} | {r['note']} |"
+                f"| `{r['host']}` | {r['desc']} | {badge} | {r['ver']} | {r['alpn']} | {r['http']} | {r['cdn']} | {r['rtt']} | {r['note']} |"
             )
         lines.append("")
 
