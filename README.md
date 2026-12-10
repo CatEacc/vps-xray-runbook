@@ -13,6 +13,7 @@
 [![Telegram](https://img.shields.io/badge/Telegram-%E7%8C%ABe%2Facc-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/CatCryptoMaster)
 
 <p>
+  <a href="README_EN.md"><b>English</b></a> ·
   <a href="#小白一键执行提供3x-ui-面板版与无面板纯手搓-json-版双脚本"><b>一键脚本</b></a> ·
   <a href="BEGINNER_GUIDE.md"><b>纯小白 5 分钟图文保姆教程</b></a> ·
   <a href="SNI_STATUS.md"><b>每日 SNI 存活看板</b></a> ·
