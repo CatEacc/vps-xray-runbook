@@ -65,8 +65,16 @@ jobs:
                   return "端口拒绝连接"
               if "connection reset" in low:
                   return "连接被重置"
+              if "已切入akamai" in low or "akamai" in low:
+                  return "已切入 Akamai CDN（不再是纯源站）"
+              if "已切入fastly" in low or "fastly" in low:
+                  return "已切入 Fastly CDN（不再是纯源站）"
+              if "已切入cloudfront" in low or "cloudfront" in low:
+                  return "已切入 CloudFront CDN（不再是纯源站）"
+              if "已切入othercdn" in low or "othercdn" in low:
+                  return "已切入公共 CDN（不再是纯源站）"
               if "cloudflare" in low or "cf" in low:
-                  return "疑似已切入 Cloudflare"
+                  return "已切入 Cloudflare CDN（不再是纯源站）"
               return raw[:80]
 
           for ln in text.splitlines():
