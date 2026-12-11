@@ -65,23 +65,24 @@ jobs:
                   return "端口拒绝连接"
               if "connection reset" in low:
                   return "连接被重置"
-              if "已切入akamai" in low or "akamai" in low:
-                  return "已切入 Akamai CDN（不再是纯源站）"
-              if "已切入fastly" in low or "fastly" in low:
-                  return "已切入 Fastly CDN（不再是纯源站）"
               if "已切入cloudfront" in low or "cloudfront" in low:
-                  return "已切入 CloudFront CDN（不再是纯源站）"
-              if "已切入othercdn" in low or "othercdn" in low:
-                  return "已切入公共 CDN（不再是纯源站）"
+                  return "已切入 CloudFront（免费档公共 CDN）"
               if "cloudflare" in low or "cf" in low:
-                  return "已切入 Cloudflare CDN（不再是纯源站）"
+                  return "已切入 Cloudflare（免费档公共 CDN）"
               return raw[:80]
 
           for ln in text.splitlines():
               m = re.search(r"共\s*\*\*(\d+)\*\*\s*站.*PASS:\s*(\d+).*WARN:\s*(\d+)", ln)
               if m:
                   total, passed, warned = int(m.group(1)), int(m.group(2)), int(m.group(3))
-              if "| **WARN** |" in ln:
+              if "<strong>WARN</strong>" in ln:
+                  cells = [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", ln)]
+                  if len(cells) >= 9:
+                      dom = html.escape(cells[0])
+                      label = html.escape(cells[1])
+                      reason = html.escape(friendly_reason(cells[8]))
+                      warns.append(f"✗ <code>{dom}</code>（{label}）\n  原因：{reason}")
+              elif "| **WARN** |" in ln:
                   parts = [p.strip().strip("`") for p in ln.strip("|").split("|")]
                   if len(parts) >= 9:
                       dom = html.escape(parts[0])
@@ -92,7 +93,7 @@ jobs:
           now_cst = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M (UTC+8)")
           sep = "━━━━━━━━━━━━━━━━━━━━"
           footer = (
-              f'▸ <a href="https://github.com/CatEacc/vps-xray-runbook/blob/main/SNI_STATUS.md">{total or passed} 站纯源站实时看板</a>'
+              f'▸ <a href="https://github.com/CatEacc/vps-xray-runbook/blob/main/SNI_STATUS.md">{total or passed} 站非 CF 优选 SNI 实时看板</a>'
               '  |  <a href="https://cateacc.github.io/">CatEacc 开源脚本</a>'
           )
 
@@ -106,7 +107,7 @@ jobs:
               else:
                   title = "<b>[✓] CatEacc REALITY SNI 定时巡检</b>"
                   status = f"▸ 状态：<b>全部健康</b>（<code>{passed}/{total or passed} PASS</code> · <code>0 WARN</code>）"
-                  tip = "▸ 结论：全部纯源站 (Direct · 零公共 CDN) TLS 1.3 + X25519 + H2 正常，可放心选用。"
+                  tip = "▸ 结论：全部非 CF / CloudFront 优选站（纯源站 + 付费企业 CDN）TLS 1.3 + X25519 + H2 正常，可放心选用。"
                   return "\n".join([title, sep, f"▸ 时间：<code>{now_cst}</code>", status, tip, sep, footer])
 
           def send_tg(cid: str, msg: str):
