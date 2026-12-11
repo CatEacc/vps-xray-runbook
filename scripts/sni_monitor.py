@@ -6,6 +6,7 @@ Checks TLS 1.3, ALPN h2, HTTP status (non-redirect), DNS CNAME + HTTP header CDN
 Generates SNI_STATUS.md at the repository root.
 """
 import datetime
+import html
 import http.client
 import json
 import socket
@@ -131,7 +132,7 @@ def probe_host(item):
     except Exception as e:
         return {
             "host": host, "desc": desc, "ok": False, "ver": "ERR",
-            "alpn": "-", "http": "-", "cdn": "-", "rtt": "-",
+            "alpn": "-", "http": "-", "cdn": "-", "rtt": "-", "rtt_ms": 999999.0,
             "note": f"DNS失败({str(e)[:40]})",
         }
     for attempt in range(2):
@@ -151,7 +152,7 @@ def probe_host(item):
     if last_err:
         return {
             "host": host, "desc": desc, "ok": False, "ver": "ERR",
-            "alpn": "-", "http": "-", "cdn": "-", "rtt": "-",
+            "alpn": "-", "http": "-", "cdn": "-", "rtt": "-", "rtt_ms": 999999.0,
             "note": last_err,
         }
 
@@ -209,6 +210,7 @@ def probe_host(item):
         "http": http_code,
         "cdn": cdn,
         "rtt": f"{rtt:.0f} ms",
+        "rtt_ms": rtt,
         "note": note,
     }
 
@@ -233,25 +235,55 @@ def main():
     lines = [
         "# REALITY 9 大地区优选非 CF SNI 每日健康巡检看板",
         "",
-        f"> 最后巡检时间：**{now_str}**（GitHub Ubuntu US Runner 定时探测，仅计纯 TCP + TLS 1.3 握手耗时，不含冷启动 DNS；跨洲纯源站在对应本地 VPS 实测通常为 1–15 ms）  ",
+        f"> 最后巡检时间：**{now_str}**（GitHub Ubuntu US Runner 定时探测，仅计纯 TCP + TLS 1.3 握手耗时，不含冷启动 DNS；各地区内每日按延迟由低到高自动排序）  ",
         f"> 巡检汇总：共 **{total}** 站 ｜ **PASS: {passed}** ｜ **WARN: {warned}**（严禁 Cloudflare / CloudFront，精选低延迟一线大厂与名校，CDN 列透明标注）  ",
         "> 关联一键体检脚本：`bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-linux-tuning/main/sni-check.sh)`",
         "",
-        "---",
-        "",
-        "| 地区 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 白话说明 |",
-        "| :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |",
+        "<table>",
+        "  <thead>",
+        "    <tr>",
+        '      <th align="left">域名</th>',
+        '      <th align="left">说明</th>',
+        '      <th align="center">状态</th>',
+        '      <th align="center">TLS</th>',
+        '      <th align="center">ALPN</th>',
+        '      <th align="center">HTTP</th>',
+        '      <th align="center">CDN</th>',
+        '      <th align="right">握手延迟</th>',
+        '      <th align="left">白话说明</th>',
+        "    </tr>",
+        "  </thead>",
+        "  <tbody>",
     ]
 
-    for reg_code, _, items in all_groups:
-        reg_label = "Global" if reg_code == "GLOBAL" else reg_code
-        for host, _ in items:
+    for _, reg_title, items in all_groups:
+        sorted_items = sorted(
+            items,
+            key=lambda it: (0 if res_map[it[0]]["ok"] else 1, res_map[it[0]]["rtt_ms"]),
+        )
+        lines.append(
+            f'    <tr><th colspan="9" align="left">{html.escape(reg_title)} · {len(sorted_items)} 站</th></tr>'
+        )
+        for host, _ in sorted_items:
             r = res_map[host]
-            badge = "**PASS**" if r["ok"] else "**WARN**"
+            badge = "PASS" if r["ok"] else "WARN"
             lines.append(
-                f"| **{reg_label}** | `{r['host']}` | {r['desc']} | {badge} | {r['ver']} | {r['alpn']} | {r['http']} | {r['cdn']} | {r['rtt']} | {r['note']} |"
+                "    <tr>"
+                f"<td><code>{html.escape(r['host'])}</code></td>"
+                f"<td>{html.escape(r['desc'])}</td>"
+                f'<td align="center"><strong>{badge}</strong></td>'
+                f'<td align="center">{html.escape(r["ver"])}</td>'
+                f'<td align="center">{html.escape(r["alpn"])}</td>'
+                f'<td align="center">{html.escape(r["http"])}</td>'
+                f'<td align="center">{html.escape(r["cdn"])}</td>'
+                f'<td align="right">{html.escape(r["rtt"])}</td>'
+                f"<td>{html.escape(r['note'])}</td>"
+                "</tr>"
             )
+
     lines.extend([
+        "  </tbody>",
+        "</table>",
         "",
         "### 字段说明（小白速查）",
         "- **CDN 列**：`Direct` = 纯源站直连；`Akamai` / `Fastly` / `EntCDN`（Imperva、Azure 等）= 纯付费企业级 CDN，散户买不起账号，不会像免费 Cloudflare 那样被全网扫去零成本偷跑流量。",
