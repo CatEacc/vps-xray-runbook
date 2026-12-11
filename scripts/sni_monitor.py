@@ -16,61 +16,61 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 GLOBAL_POOL = [
+    ("www.kernel.org",     "Linux 内核官网"),
+    ("addons.mozilla.org", "Firefox 扩展商店"),
     ("www.openssl.org",    "OpenSSL 加密库官网"),
     ("www.debian.org",     "Debian Linux 官网"),
     ("www.postgresql.org", "PostgreSQL 开源数据库"),
-    ("archlinux.org",      "Arch Linux 官网"),
 ]
 
 REGIONAL = [
     ("US", "美国 (US)", [
         ("www.harvard.edu",    "哈佛大学官网"),
-        ("www.washington.edu", "华盛顿大学官网"),
-        ("www.ufl.edu",        "佛罗里达大学官网"),
-        ("www.virginia.edu",   "弗吉尼亚大学官网"),
-        ("mirror.xtom.com",    "美国 xTom 开源镜像站"),
+        ("www.ups.com",        "UPS 国际物流"),
+        ("www.ebay.com",       "eBay 电商官网"),
+        ("www.airbnb.com",     "Airbnb 爱彼迎"),
+        ("www.nvidia.com",     "NVIDIA 英伟达官网"),
+        ("www.amd.com",        "AMD 芯片官网"),
     ]),
     ("CA", "加拿大 (CA)", [
+        ("www.utoronto.ca",    "多伦多大学官网"),
+        ("www.aircanada.com",  "加拿大航空官网"),
         ("www.uwo.ca",         "加拿大韦仕敦大学"),
-        ("www.torontomu.ca",   "多伦多都会大学"),
     ]),
     ("JP", "日本 (JP)", [
+        ("www.nintendo.co.jp", "任天堂日本官网"),
+        ("www.sony.jp",        "索尼日本官网"),
         ("www.yahoo.co.jp",    "日本雅虎门户"),
-        ("www.nii.ac.jp",      "日本国立信息学研究所"),
-        ("www.ynu.ac.jp",      "横滨国立大学"),
     ]),
     ("HK", "香港 (HK)", [
-        ("lib.hku.hk",             "香港大学图书馆"),
-        ("www.hkapa.edu",          "香港演艺学院"),
-        ("mirror.xtom.com.hk",     "香港 xTom 开源镜像站"),
-        ("mirror.hk.leaseweb.net", "香港 Leaseweb 镜像站"),
+        ("www.hkex.com.hk",       "香港交易所官网"),
+        ("www.cityu.edu.hk",      "香港城市大学"),
+        ("www.cathaypacific.com", "国泰航空官网"),
+        ("www.mtr.com.hk",        "香港港铁官网"),
+        ("www.ust.hk",            "香港科技大学"),
     ]),
     ("SG", "新加坡 (SG)", [
-        ("mirror.sg.leaseweb.net", "新加坡 Leaseweb 镜像站"),
-        ("mirror.freedif.org",     "新加坡 FreeDif 镜像站"),
-        ("mirror.sg.gs",           "新加坡 SG.GS 开源镜像"),
-        ("mirror.xtom.sg",         "新加坡 xTom 开源镜像"),
+        ("www.nus.edu.sg",       "新加坡国立大学"),
+        ("www.singaporeair.com", "新加坡航空官网"),
+        ("mirror.xtom.sg",       "新加坡 xTom 镜像站"),
     ]),
     ("TW", "台湾 (TW)", [
         ("www.twnic.tw",    "台湾网络信息中心"),
         ("www.pccu.edu.tw", "台湾中国文化大学"),
-        ("www.ncu.edu.tw",  "台湾中央大学"),
     ]),
     ("KR", "韩国 (KR)", [
-        ("www.ruliweb.com", "韩国 Ruliweb 门户"),
+        ("www.naver.com",   "韩国最大门户 Naver"),
         ("ftp.kaist.ac.kr", "韩国 KAIST 开源镜像"),
-        ("www.cafe24.com",  "韩国 Cafe24 平台"),
     ]),
     ("EU", "欧洲 (EU)", [
-        ("www.hetzner.com", "德国 Hetzner 官网"),
+        ("www.bosch.com",   "德国博世官网"),
         ("www.heise.de",    "德国 Heise 科技媒体"),
-        ("www.kth.se",      "瑞典皇家理工学院"),
+        ("www.hetzner.com", "德国 Hetzner 官网"),
     ]),
     ("GB", "英国 (GB)", [
-        ("www.st-andrews.ac.uk", "英国圣安德鲁斯大学"),
-        ("www.kcl.ac.uk",        "伦敦国王学院"),
-        ("www.lse.ac.uk",        "伦敦政治经济学院"),
-        ("www.nottingham.ac.uk", "英国诺丁汉大学"),
+        ("www.bbc.com",   "BBC 官网"),
+        ("www.cam.ac.uk", "剑桥大学官网"),
+        ("www.arm.com",   "英国 ARM 芯片官网"),
     ]),
 ]
 
@@ -160,7 +160,7 @@ def probe_host(item):
         warns.append(f"非TLS1.3({ver})")
     if alpn != "h2":
         warns.append(f"非h2({alpn})")
-    if cdn != "Direct":
+    if cdn in ("CF", "CloudFront"):
         warns.append(f"已切入{cdn}")
     if http_code in ("301", "302", "307", "308"):
         warns.append(f"跳转({http_code})")
@@ -196,10 +196,10 @@ def main():
     now_str = datetime.datetime.now(tz_cn).strftime("%Y-%m-%d %H:%M UTC+8")
 
     lines = [
-        "# REALITY 9 大地区纯源站 (Direct) 优选 SNI 每日健康巡检看板",
+        "# REALITY 9 大地区优选非 CF SNI 每日健康巡检看板",
         "",
         f"> 最后巡检时间：**{now_str}**（由 GitHub Actions 每日定时自动探测，探针位置为 GitHub Ubuntu Runner）  ",
-        f"> 巡检汇总：共 **{total}** 站 ｜ **PASS: {passed}** ｜ **WARN: {warned}**（全部零 CF / Akamai / Fastly / CloudFront 纯源站）  ",
+        f"> 巡检汇总：共 **{total}** 站 ｜ **PASS: {passed}** ｜ **WARN: {warned}**（严禁 Cloudflare / CloudFront，精选低延迟一线大厂与名校，CDN 列透明标注）  ",
         "> 关联一键体检脚本：`bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-linux-tuning/main/sni-check.sh)`",
         "",
         "---",
