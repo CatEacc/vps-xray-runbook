@@ -16,7 +16,7 @@
   <a href="README_EN.md"><b>English</b></a> ·
   <b>Русский</b> ·
   <a href="skills/cateacc-xray/SKILL.md"><b>AI Agent Skill</b></a> ·
-  <a href="SNI_STATUS.md"><b>Монитор SNI (35 Direct)</b></a> ·
+  <a href="SNI_STATUS.md"><b>Монитор SNI (48 Non-CF)</b></a> ·
   <a href="https://cateacc.github.io/"><b>Портал</b></a>
 </p>
 
@@ -63,7 +63,7 @@ AUTO_YES=1 MODE=1 SUBMODE=2 PORT=443 bash <(curl -fsSL https://raw.githubusercon
 | **Стек** | Xray-core v26.11.9 + 3x-ui v3.12.0 | Только Xray-core v26.11.9 |
 | **Протоколы** | VLESS REALITY Vision, XHTTP (TLS/CDN), Hysteria 2 (`pinSHA256`) | VLESS REALITY Vision, VLESS Encryption (`ML-KEM-768`), XHTTP + CF CDN, Hysteria 2 |
 | **Мульти-юзер и релей** | 1-50 клиентов на одном порту; выборочный SOCKS5/HTTP релей | 1-50 клиентов на одном порту; точечная маршрутизация по пользователям |
-| **Выбор SNI** | Проверенный пул из 35 чистых origin-доменов (`Direct`, без CF/Akamai/Fastly/CloudFront) | Тот же пул из 35 `Direct` SNI + замер RTT с вашего VPS |
+| **Выбор SNI** | Проверенный пул из 48 низколатентных SNI без Cloudflare/CloudFront | Тот же пул из 48 Non-CF SNI + замер RTT с вашего VPS |
 | **Экспорт** | `vless://`, `hysteria2://`, QR-коды, Clash/Mihomo YAML | `vless://`, `hysteria2://`, QR-коды, Clash/Mihomo YAML |
 | **Доступ к панели** | Заблокирован на `127.0.0.1` (только SSH-туннель) | Веб-панель отсутствует |
 
@@ -73,7 +73,7 @@ AUTO_YES=1 MODE=1 SUBMODE=2 PORT=443 bash <(curl -fsSL https://raw.githubusercon
 
 1. **Двухуровневая блокировка исходящего TCP 25 (SMTP)**: `nftables` (`smtp-guard.service`) + правило маршрутизации Xray защищают VPS от блокировки за спам, оставляя открытыми `465` / `587` / `993`.
 2. **Без `allowInsecure` (готово к Xray v26+)**: для самоподписанных сертификатов Hysteria 2 автоматически вычисляется и закрепляется отпечаток SHA-256 (`pinSHA256`).
-3. **35 чистых Direct SNI без публичных CDN**: пул проверяется ежедневно через GitHub Actions — статус доступен в [SNI_STATUS.md](SNI_STATUS.md).
+3. **48 проверенных Non-CF SNI без Cloudflare/CloudFront**: пул проверяется ежедневно через GitHub Actions с автосортировкой по пингу — статус доступен в [SNI_STATUS.md](SNI_STATUS.md).
 4. **Адаптивный тюнинг ядра Linux**: BBR + FQ и буферы TCP подбираются под реальный объем ОЗУ (без OOM на VPS с 256-512 МБ, безопасно для LXC/Docker).
 5. **100% открытый исходный код**: чистый Shell + Python, без скрытых бинарников и телеметрии; каждый PR проходит проверку `shellcheck` и `xray run -test` в CI.
 

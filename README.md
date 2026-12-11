@@ -18,7 +18,7 @@
   <a href="README_RU.md"><b>Русский</b></a> ·
   <a href="skills/cateacc-xray/SKILL.md"><b>AI Agent Skill</b></a> ·
   <a href="BEGINNER_GUIDE.md"><b>5 分钟图文教程</b></a> ·
-  <a href="SNI_STATUS.md"><b>35 站纯源 SNI 看板</b></a> ·
+  <a href="SNI_STATUS.md"><b>48 站非 CF 优选 SNI 看板</b></a> ·
   <a href="docs/MANUAL_RUNBOOK.md"><b>底层手搓手册</b></a> ·
   <a href="https://cateacc.github.io/"><b>总门户</b></a>
 </p>
@@ -32,7 +32,7 @@
 ## 配好之后你有什么
 
 - **一条只属于你的干净线路**：不和陌生人挤公共机场，电脑、手机、软路由直接导入 `vless://` / `hysteria2://` 链接、二维码或 Clash/Mihomo YAML 就能用。
-- **开箱即防封、防拖黑 IP**：自动从 **35 站 100% 纯源站 Direct SNI 池**（零 Cloudflare / Akamai / Fastly / CloudFront）现场测速挑最低延迟域名；默认主机 `nftables` + 路由双层封禁出站 `TCP 25` 防发信封机；自签 Hy2 自动算好 `pinSHA256` 告别 `allowInsecure`。
+- **开箱即防封、防拖黑 IP**：自动从 **48 站非 CF 优选 SNI 池**（严禁免费 Cloudflare / CloudFront，精选纯源站 + 付费企业 CDN 低延迟大厂）现场测速挑最低延迟域名；默认主机 `nftables` + 路由双层封禁出站 `TCP 25` 防发信封机；自签 Hy2 自动算好 `pinSHA256` 告别 `allowInsecure`。
 - **两种形态任选，不挑机器**：需要可视化流量限额与多客户管理用 **`setup.sh`（3x-ui 面板默认锁死 `127.0.0.1`）**；追求极致轻量或 Alpine / LXC 小鸡用 **`pure.sh`（无面板纯 JSON，常驻仅 ~25MB，支持后量子 `VLESS Encryption`）**。
 - **100% 明文可审计**：纯 Shell + Python 源码，不拉取任何闭源面板或二进制，密码与密钥全在本机现场随机生成，每次更新均过 GitHub Actions CI 校验。
 
@@ -110,7 +110,7 @@ cp -R /tmp/cateacc-xray/skills/cateacc-xray ~/.codex/skills/
 <summary><b>进阶快捷：一行无交互极速部署 / 被墙机 Argo 救活 / WARP 解锁 / 自有域名订阅 / 系统重装</b></summary>
 
 ```bash
-# 1. 无交互一行极速部署纯原生 Xray Vision REALITY（自动测速选最优纯源站 SNI）
+# 1. 无交互一行极速部署纯原生 Xray Vision REALITY（自动测速选最优非 CF SNI）
 AUTO_YES=1 MODE=1 SUBMODE=2 PORT=443 bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/pure.sh)
 
 # 2. 无交互一行极速部署 VLESS Encryption 后量子零 TLS 加密隧道（x25519 或 mlkem768）
@@ -150,7 +150,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 | 常见野生教程踩坑点 | 实际后果 | 本仓库默认生产级基线 |
 | :--- | :--- | :--- |
-| **乱偷大厂或 CDN 域名当 SNI** | 偷到 Cloudflare / Akamai / Fastly / CloudFront 易被偷跑流量或路由异常 | 内置 **35 站 100% 纯源站 Direct SNI 池** + 实时四重体检，每日状态见 [SNI_STATUS.md](SNI_STATUS.md) |
+| **乱偷大厂或免费 CDN 域名当 SNI** | 偷到 Cloudflare / CloudFront 等带免费档的公共 CDN 易被全网扫去白嫖流量或路由异常 | 内置 **48 站非 CF 优选 SNI 池** + 实时四重体检，每日按延迟自动排序见 [SNI_STATUS.md](SNI_STATUS.md) |
 | **Xray v26 仍写 `allowInsecure`** | 新版内核已彻底移除该字段，升级即报错或暴露中间人风险 | 自签 Hy2 / TLS 自动计算并嵌入 **`pinSHA256`** 指纹锁定，Clash YAML 同步输出 `fingerprint` |
 | **面板直接监听 `0.0.0.0` 暴露公网** | 全网扫描器当天即可发现面板特征并暴力爆破 | `setup.sh` 默认将 3x-ui 锁死在 **`127.0.0.1`**，仅通过 SSH 隧道安全访问 |
 | **出站裸奔不封 TCP 25** | 节点一旦被滥用发垃圾邮件，整个 VPS IP 进黑名单甚至被删机 | 主机 `nftables` + Xray 路由**双层默认封禁出站 TCP 25**（保留 465/587/993 正常发信） |
