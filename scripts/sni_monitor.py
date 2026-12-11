@@ -19,9 +19,9 @@ from pathlib import Path
 GLOBAL_POOL = [
     ("www.kernel.org",     "Linux 内核官网"),
     ("addons.mozilla.org", "Firefox 扩展商店"),
+    ("www.python.org",     "Python 官网"),
     ("www.openssl.org",    "OpenSSL 加密库官网"),
     ("www.debian.org",     "Debian Linux 官网"),
-    ("www.postgresql.org", "PostgreSQL 开源数据库"),
 ]
 
 REGIONAL = [
@@ -40,7 +40,9 @@ REGIONAL = [
     ("JP", "日本 (JP)", [
         ("www.sony.jp",        "索尼日本官网"),
         ("www.nintendo.co.jp", "任天堂日本官网"),
-        ("www.yahoo.co.jp",    "日本雅虎门户"),
+        ("www.uniqlo.com",     "优衣库官网"),
+        ("www.asics.com",      "亚瑟士官网"),
+        ("www.rakuten.co.jp",  "日本乐天官网"),
     ]),
     ("HK", "香港 (HK)", [
         ("www.mandarinoriental.com", "香港文华东方酒店"),
@@ -50,27 +52,32 @@ REGIONAL = [
         ("www.cityu.edu.hk",         "香港城市大学"),
     ]),
     ("SG", "新加坡 (SG)", [
-        ("www.singaporeair.com", "新加坡航空官网"),
-        ("www.nus.edu.sg",       "新加坡国立大学"),
-        ("www.smu.edu.sg",       "新加坡管理大学"),
+        ("www.singaporeair.com",   "新加坡航空官网"),
+        ("www.marinabaysands.com", "新加坡滨海湾金沙"),
+        ("www.visitsingapore.com", "新加坡旅游局"),
+        ("www.capitaland.com",     "凯德集团官网"),
+        ("www.nus.edu.sg",         "新加坡国立大学"),
     ]),
     ("TW", "台湾 (TW)", [
         ("www.msi.com",      "微星国际官网"),
         ("www.gigabyte.com", "技嘉国际官网"),
         ("www.evaair.com",   "台湾长荣航空"),
-        ("www.twnic.tw",     "台湾网络信息中心"),
+        ("www.acer.com",     "宏碁国际官网"),
+        ("www.benq.com",     "明基国际官网"),
     ]),
     ("KR", "韩国 (KR)", [
         ("www.naver.com",     "韩国 Naver 门户"),
         ("www.samsung.com",   "三星国际官网"),
         ("www.koreanair.com", "大韩航空官网"),
         ("www.coupang.com",   "韩国 Coupang 电商"),
+        ("www.lg.com",        "LG 国际官网"),
     ]),
     ("EU", "欧洲 (EU)", [
-        ("www.bosch.com",   "德国博世官网"),
-        ("www.adidas.com",  "德国阿迪达斯官网"),
-        ("www.hetzner.com", "德国 Hetzner 官网"),
-        ("www.heise.de",    "德国 Heise 科技媒体"),
+        ("www.bosch.com",         "德国博世官网"),
+        ("www.adidas.com",        "德国阿迪达斯官网"),
+        ("www.bmw.com",           "宝马国际官网"),
+        ("www.mercedes-benz.com", "梅赛德斯奔驰官网"),
+        ("www.sap.com",           "德国 SAP 官网"),
     ]),
     ("GB", "英国 (GB)", [
         ("www.virginatlantic.com",  "英国维珍航空"),
@@ -287,7 +294,7 @@ def main():
         "",
         "### 字段说明（小白速查）",
         "- **CDN 列**：`Direct` = 纯源站直连；`Akamai` / `Fastly` / `EntCDN`（Imperva、Azure 等）= 纯付费企业级 CDN，散户买不起账号，不会像免费 Cloudflare 那样被全网扫去零成本偷跑流量。",
-        "- **HTTP 301 / 302 / 307 / 308**：国际大厂首页自动跳转到同域名下的多语言路径（如 `/en.html`），域名与证书完全不变，不影响 REALITY 握手。",
+        "- **HTTP 301 / 302 / 307 / 308（仅限同域跳转）**：表格里标 `PASS` 的都是**同域名下**的多语言目录跳转（如 `www.amd.com/` -> `www.amd.com/en.html`），域名与证书完全不变，不影响 REALITY；若发生**跨域跳转**（跳去别的域名，如 `ust.hk -> hkust.edu.hk`），巡检脚本会自动标 `WARN` 告警并剔除。",
         "- **HTTP 403**：大厂 WAF 拦截了脚本精简 `HEAD` 爬虫请求头，正常浏览器访问与 REALITY TLS 1.3 握手完全不受影响。",
         "",
     ])
