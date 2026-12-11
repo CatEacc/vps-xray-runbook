@@ -30,6 +30,12 @@
 
 </div>
 
+<p align="center">
+  <a href="https://cateacc.github.io/guide.html" target="_blank">
+    <img src="cta_guide.svg" alt="5 分钟图文保姆教程 · 开始学习 · cateacc.github.io/guide.html" width="100%" />
+  </a>
+</p>
+
 > - **纯开源零遥测承诺**：100% 明文 Shell + Python 源码可审计，不拉取任何第三方闭源面板/二进制；密码与密钥均在本机随机生成，不留明文密码文件，面板默认锁死 `127.0.0.1` 仅允许 SSH 隧道访问。
 > - **新手零基础直达**：[**纯小白 5 分钟图文保姆教程（含 10 张步骤图 / SSH 登录 / 官方客户端下载 / 防泄漏规则 / 3x-ui 隧道 / CF 优选 / 报错对照表）-> 点这里看**](BEGINNER_GUIDE.md)
 > - **双层安全基线**：默认主机 `nftables` + 代理路由双层封禁出站 `TCP 25`（防发信拖黑 IP），内置按物理内存三档自适应防 OOM 缓冲、BBR + FQ 与 LXC/Docker 容器兼容容错。
