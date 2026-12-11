@@ -95,7 +95,7 @@ def detect_cdn(host: str, hdrs: dict) -> str:
     if "x-amz-cf-id" in hdrs or "x-amz-cf-pop" in hdrs or "cloudfront" in via or "cloudfront" in srv:
         return "CloudFront"
     if any(k in hdrs for k in ("x-iinfo", "x-sucuri-id", "x-azure-ref", "x-vercel-id", "x-nf-request-id", "x-pantheon-styx-hostname")):
-        return "OtherCDN"
+        return "EntCDN"
 
     try:
         req = urllib.request.Request(
@@ -113,7 +113,7 @@ def detect_cdn(host: str, hdrs: dict) -> str:
         if "cloudfront" in cnames:
             return "CloudFront"
         if any(k in cnames for k in ("incapdns", "imperva", "edgecast", "azureedge", "azurefd", "pantheonsite", "stackpath", "cdn77", "bunnycdn", "sucuri", "adobeaemcloud")):
-            return "OtherCDN"
+            return "EntCDN"
     except Exception:
         pass
 
@@ -183,6 +183,23 @@ def probe_host(item):
             if loc_host and loc_host != host.lower():
                 warns.append(f"跨域跳转({http_code}->{loc_host})")
 
+    if warns:
+        note = "; ".join(warns)
+    elif http_code in ("301", "302", "307", "308"):
+        note = "同域跳多语言路径，握手正常"
+    elif http_code == "403":
+        note = "WAF 拦爬虫探测，握手正常"
+    elif cdn == "Direct":
+        note = "纯源站直连，极稳"
+    elif cdn == "Akamai":
+        note = "企业级 CDN（无免费版）"
+    elif cdn == "Fastly":
+        note = "商业 CDN（低延迟边缘）"
+    elif cdn == "EntCDN":
+        note = "企业级 WAF/CDN（无免费版）"
+    else:
+        note = "正常可用"
+
     return {
         "host": host,
         "desc": desc,
@@ -192,7 +209,7 @@ def probe_host(item):
         "http": http_code,
         "cdn": cdn,
         "rtt": f"{rtt:.0f} ms",
-        "note": "OK" if not warns else "; ".join(warns),
+        "note": note,
     }
 
 
@@ -222,7 +239,7 @@ def main():
         "",
         "---",
         "",
-        "| 地区 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |",
+        "| 地区 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 白话说明 |",
         "| :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |",
     ]
 
@@ -234,7 +251,14 @@ def main():
             lines.append(
                 f"| **{reg_label}** | `{r['host']}` | {r['desc']} | {badge} | {r['ver']} | {r['alpn']} | {r['http']} | {r['cdn']} | {r['rtt']} | {r['note']} |"
             )
-    lines.append("")
+    lines.extend([
+        "",
+        "### 字段说明（小白速查）",
+        "- **CDN 列**：`Direct` = 纯源站直连；`Akamai` / `Fastly` / `EntCDN`（Imperva、Azure 等）= 纯付费企业级 CDN，散户买不起账号，不会像免费 Cloudflare 那样被全网扫去零成本偷跑流量。",
+        "- **HTTP 301 / 302 / 307 / 308**：国际大厂首页自动跳转到同域名下的多语言路径（如 `/en.html`），域名与证书完全不变，不影响 REALITY 握手。",
+        "- **HTTP 403**：大厂 WAF 拦截了脚本精简 `HEAD` 爬虫请求头，正常浏览器访问与 REALITY TLS 1.3 握手完全不受影响。",
+        "",
+    ])
 
     out_path = Path("SNI_STATUS.md")
     out_path.write_text("\n".join(lines), encoding="utf-8")
