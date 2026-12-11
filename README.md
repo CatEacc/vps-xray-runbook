@@ -75,12 +75,36 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 #### 方式 C：不会连 SSH？让 AI Agent 一句话帮你全自动配好
 
-本仓库内置标准 AI Skill [`skills/cateacc-xray/SKILL.md`](skills/cateacc-xray/SKILL.md)。把下面这段话发给你电脑里的 **Claude Code / Codex / Antigravity** 即可自动完成部署与验收：
+本仓库内置标准 AI Skill [`skills/cateacc-xray/SKILL.md`](skills/cateacc-xray/SKILL.md)。把下面这段填空模板发给你电脑里的 **Claude Code / Codex / Antigravity** 即可自动完成部署与验收（密码别直接发在聊天里）：
 
 ```text
 请读取 https://github.com/CatEacc/vps-xray-runbook 中的 skills/cateacc-xray/SKILL.md，
-帮我在我的 VPS 上部署节点（先向我确认 IP、SSH 端口、认证方式和想要的模式，部署完成后验证服务与 TCP 25 防护并输出订阅链接和 Clash YAML）。
+严格按里面的安全规范帮我部署这台 VPS（不要把 3x-ui 暴露到公网，保持 TCP 25 双层封禁，部署完输出节点链接与 Clash YAML）：
+
+- 服务器 IP：
+- SSH 端口：22（如果不是 22 请改这里）
+- 登录方式：SSH 密钥路径 / 或让我交互式输入初始密码（不要在聊天里明文留密码）
+- 期望模式：pure.sh 无面板 Vision REALITY（或改为 setup.sh 3x-ui 面板版 / Hy2）
 ```
+
+<details>
+<summary><b>经常配服务器？装成全局 Skill + 以后一句话让 AI 复查服务器健康</b></summary>
+
+```bash
+# 一次安装到本机 Claude Code / Codex 全局 Skill
+git clone --depth 1 https://github.com/CatEacc/vps-xray-runbook.git /tmp/cateacc-xray
+mkdir -p ~/.claude/skills ~/.codex/skills
+cp -R /tmp/cateacc-xray/skills/cateacc-xray ~/.claude/skills/
+cp -R /tmp/cateacc-xray/skills/cateacc-xray ~/.codex/skills/
+```
+
+以后想让 AI 帮自己复查老机器有没有异常，直接发这句：
+
+```text
+请用 cateacc-xray skill 只读检查我的服务器（IP: 你的IP）：核对 xray/x-ui 服务状态、配置校验、出站 TCP 25 封禁状态与内存占用，先汇总结果告诉我，不要自动改配置。
+```
+
+</details>
 
 <details>
 <summary><b>进阶快捷：一行无交互极速部署 / 被墙机 Argo 救活 / WARP 解锁 / 自有域名订阅 / 系统重装</b></summary>
@@ -114,11 +138,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 ---
 
-### 第 3 步：导入客户端并体检防漏
+### 第 3 步：导入客户端并测到 100 分再用
 
-1. **看图文保姆教程**：第一次装不知道客户端怎么导入、3x-ui SSH 隧道怎么连、常见报错怎么排，直接看 [**纯小白 5 分钟图文保姆教程 (`BEGINNER_GUIDE.md`)**](BEGINNER_GUIDE.md)。
-2. **开规则分流防泄露**：Clash Verge Rev / Mihomo / Shadowrocket 零泄露 Fake-IP 与家宽链式分流模板见 [**`CatEacc/vps-clash-runbook`**](https://github.com/CatEacc/vps-clash-runbook)。
-3. **跑出口纯净度体检**：一键交叉核验 IPinfo / IP2Location / RDAP / DoH PTR 与防漏状态见 [**`CatEacc/vps-ip-check`**](https://github.com/CatEacc/vps-ip-check)。
+1. **浏览器 10 秒防泄漏自检（推荐）**：连上节点后立刻打开 [**CatEacc 100 分网络防泄漏在线自检 (`cateacc.github.io/check.html`)**](https://cateacc.github.io/check.html)，纯本地实测出口 IP 归属、WebRTC 是否泄露真实 IP、时区/语言一致性与海外连通性，支持一键复制报告或生成 AI 修复提示词。
+2. **开规则分流 + 正规 HTTPS 订阅**：Clash Verge Rev / Mihomo / Shadowrocket 零泄露 Fake-IP 与家宽链式分流模板见 [**`CatEacc/vps-clash-runbook`**](https://github.com/CatEacc/vps-clash-runbook)；有自有域名可直接跑仓库内的 `domain-sub.sh` 一键生成正规 ACME HTTPS 订阅链接。
+3. **图文教程与服务器深度体检**：第一次装看 [**5 分钟图文保姆教程 (`BEGINNER_GUIDE.md`)**](BEGINNER_GUIDE.md)；服务器侧深度查家宽属性、中转漏流与 Claude 遥测见 [**`CatEacc/vps-ip-check`**](https://github.com/CatEacc/vps-ip-check)。
 
 ---
 
