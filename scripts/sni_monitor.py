@@ -126,10 +126,18 @@ def probe_host(item):
     ctx.set_alpn_protocols(["h2", "http/1.1"])
     last_err = ""
     rtt, ver, alpn = 0.0, "ERR", "-"
+    try:
+        resolved_ip = socket.gethostbyname(host)
+    except Exception as e:
+        return {
+            "host": host, "desc": desc, "ok": False, "ver": "ERR",
+            "alpn": "-", "http": "-", "cdn": "-", "rtt": "-",
+            "note": f"DNS失败({str(e)[:40]})",
+        }
     for attempt in range(2):
         t0 = time.monotonic()
         try:
-            with socket.create_connection((host, 443), timeout=6.0) as sock:
+            with socket.create_connection((resolved_ip, 443), timeout=6.0) as sock:
                 with ctx.wrap_socket(sock, server_hostname=host) as ss:
                     rtt = (time.monotonic() - t0) * 1000
                     ver = ss.version() or "N/A"
@@ -194,7 +202,7 @@ def main():
     for _, _, items in all_groups:
         flat_items.extend(items)
 
-    with ThreadPoolExecutor(max_workers=16) as ex:
+    with ThreadPoolExecutor(max_workers=4) as ex:
         results = list(ex.map(probe_host, flat_items))
 
     res_map = {r["host"]: r for r in results}
@@ -208,26 +216,25 @@ def main():
     lines = [
         "# REALITY 9 大地区优选非 CF SNI 每日健康巡检看板",
         "",
-        f"> 最后巡检时间：**{now_str}**（由 GitHub Actions 每日定时自动探测，探针位置为 GitHub Ubuntu Runner）  ",
+        f"> 最后巡检时间：**{now_str}**（GitHub Ubuntu US Runner 定时探测，仅计纯 TCP + TLS 1.3 握手耗时，不含冷启动 DNS；跨洲纯源站在对应本地 VPS 实测通常为 1–15 ms）  ",
         f"> 巡检汇总：共 **{total}** 站 ｜ **PASS: {passed}** ｜ **WARN: {warned}**（严禁 Cloudflare / CloudFront，精选低延迟一线大厂与名校，CDN 列透明标注）  ",
         "> 关联一键体检脚本：`bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-linux-tuning/main/sni-check.sh)`",
         "",
         "---",
         "",
+        "| 地区 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |",
+        "| :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |",
     ]
 
-    for _, title, items in all_groups:
-        lines.append(f"## {title}")
-        lines.append("")
-        lines.append("| 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |")
-        lines.append("| :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |")
+    for reg_code, _, items in all_groups:
+        reg_label = "Global" if reg_code == "GLOBAL" else reg_code
         for host, _ in items:
             r = res_map[host]
             badge = "**PASS**" if r["ok"] else "**WARN**"
             lines.append(
-                f"| `{r['host']}` | {r['desc']} | {badge} | {r['ver']} | {r['alpn']} | {r['http']} | {r['cdn']} | {r['rtt']} | {r['note']} |"
+                f"| **{reg_label}** | `{r['host']}` | {r['desc']} | {badge} | {r['ver']} | {r['alpn']} | {r['http']} | {r['cdn']} | {r['rtt']} | {r['note']} |"
             )
-        lines.append("")
+    lines.append("")
 
     out_path = Path("SNI_STATUS.md")
     out_path.write_text("\n".join(lines), encoding="utf-8")
