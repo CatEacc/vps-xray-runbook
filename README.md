@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="xray_banner.svg" alt="CatEacc vps-xray-runbook Banner" width="100%" />
+<a href="BEGINNER_GUIDE.md"><img src="cta_guide.svg" alt="vps-xray-runbook · 5 分钟保姆教程 · 开始学习" width="100%" /></a>
 
 <br />
 
@@ -29,12 +29,6 @@
 <sub><b>生产级 Xray-core & 3x-ui 一键部署与底层调优套件</b> — 提供 <code>setup.sh</code>（3x-ui 可视化面板）与 <code>pure.sh</code>（无面板纯 JSON · 兼容 Debian/Ubuntu 与 Alpine OpenRC）双脚本；支持 <b>VLESS Encryption 后量子零 TLS 加密</b>（<code>ML-KEM-768</code> / <code>X25519</code>）、同端口 1-50 多客户、第三方 SOCKS5/HTTP 住宅代理按用户分流、9 大地区非 CF SNI 四重体检、REALITY 防偷回落、CF 实测优选、Hy2 端口跳跃 + 可选 Salamander 混淆（<code>pinSHA256</code>）与 Clash/Mihomo YAML 导出</sub>
 
 </div>
-
-<p align="center">
-  <a href="BEGINNER_GUIDE.md">
-    <img src="cta_guide.svg" alt="5 分钟图文保姆教程 · 开始学习 · BEGINNER_GUIDE.md" width="100%" />
-  </a>
-</p>
 
 > - **纯开源零遥测承诺**：100% 明文 Shell + Python 源码可审计，不拉取任何第三方闭源面板/二进制；密码与密钥均在本机随机生成，不留明文密码文件，面板默认锁死 `127.0.0.1` 仅允许 SSH 隧道访问。
 > - **新手零基础直达**：[**纯小白 5 分钟图文保姆教程（含 10 张步骤图 / SSH 登录 / 官方客户端下载 / 防泄漏规则 / 3x-ui 隧道 / CF 优选 / 报错对照表）-> 点这里看**](BEGINNER_GUIDE.md)
