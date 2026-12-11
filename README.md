@@ -11,6 +11,7 @@
 [![CI Check](https://img.shields.io/github/actions/workflow/status/CatEacc/vps-xray-runbook/ci.yml?style=flat-square&label=CI)](https://github.com/CatEacc/vps-xray-runbook/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 [![Telegram](https://img.shields.io/badge/Telegram-%E7%8C%ABe%2Facc-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/CatCryptoMaster)
+[![RepoAlerts](https://repoalerts.com/badge/CatEacc/vps-xray-runbook.svg)](https://repoalerts.com/repo/CatEacc/vps-xray-runbook?ref=badge)
 
 <p>
   <b>中文</b> ·
@@ -44,10 +45,36 @@
 
 随便一台干净的 **Debian 12**（最推荐）、**Ubuntu 24.04** 或 **Alpine Linux** 服务器都能跑。如果还没买服务器，下面两家是我长期自用、晚高峰实测稳定的主力机房（绝不推灵车）：
 
-- **[BandwagonHost（搬瓦工）](https://bandwagonhost.com/aff.php?aff=86554)**：洛杉矶 CN2 GIA 长期稳定主力，自带 KiwiVM 控制面板，后台 30 秒一键重装 Debian 12，省心耐用。
-- **[DMIT](https://www.dmit.io/aff.php?aff=27495)**：美西 / 亚太三网顶级直连优化，晚高峰低丢包、抗抖动极强，追求极致延迟体验首选。
+<table>
+  <thead>
+    <tr>
+      <th align="center" width="180">推荐机房 / Sponsors</th>
+      <th align="left">线路定位与长期实测</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center" valign="middle">
+        <a href="https://bandwagonhost.com/aff.php?aff=86554"><strong>BandwagonHost</strong><br /><sub>搬瓦工</sub></a>
+      </td>
+      <td valign="middle">
+        洛杉矶 CN2 GIA / CMIN2 长期稳定主力，自带 KiwiVM 控制面板，后台 30 秒一键重装 Debian 12，省心耐用。<br />
+        <a href="https://bandwagonhost.com/aff.php?aff=86554">前往 BandwagonHost 官网 →</a>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" valign="middle">
+        <a href="https://www.dmit.io/aff.php?aff=27495"><strong>DMIT</strong><br /><sub>美西 / 亚太优化</sub></a>
+      </td>
+      <td valign="middle">
+        美西 LAX.Pro / 亚太三网顶级直连优化，晚高峰低丢包、抗抖动极强，追求极致延迟体验首选。<br />
+        <a href="https://www.dmit.io/aff.php?aff=27495">前往 DMIT 官网 →</a>
+      </td>
+    </tr>
+  </tbody>
+</table>
 
-> 透明说明：上面两个链接含推广返佣（AFF），购买价格与直接搜官网完全一致，收益用于覆盖本项目维护与多地区实测服务器开销；介意可自行搜索官网购买。
+> 透明说明：以上链接含推广返佣（AFF），购买价格与直接搜官网完全一致，收益用于覆盖本项目维护与多地区实测服务器开销；介意可自行搜索官网购买。｜ [成为赞助商 / 商务合作 (SPONSORSHIP.md)](SPONSORSHIP.md)
 
 ---
 
