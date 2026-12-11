@@ -31,8 +31,8 @@
 </div>
 
 <p align="center">
-  <a href="https://cateacc.github.io/guide.html" target="_blank">
-    <img src="cta_guide.svg" alt="5 分钟图文保姆教程 · 开始学习 · cateacc.github.io/guide.html" width="100%" />
+  <a href="BEGINNER_GUIDE.md">
+    <img src="cta_guide.svg" alt="5 分钟图文保姆教程 · 开始学习 · BEGINNER_GUIDE.md" width="100%" />
   </a>
 </p>
 
