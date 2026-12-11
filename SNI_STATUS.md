@@ -1,7 +1,7 @@
-# REALITY 9 大地区纯源站 (Direct) 优选 SNI 每日健康巡检看板
+# REALITY 9 大地区优选非 CF SNI 每日健康巡检看板
 
-> 最后巡检时间：**2026-12-12 00:00 UTC+8**（由 GitHub Actions 每日定时自动探测，探针位置为 GitHub Ubuntu Runner）  
-> 巡检汇总：共 **35** 站 ｜ **PASS: 35** ｜ **WARN: 0**（全部零 CF / Akamai / Fastly / CloudFront 纯源站）  
+> 最后巡检时间：**2026-12-12 04:17 UTC+8**（由 GitHub Actions 每日定时自动探测，探针位置为 GitHub Ubuntu Runner）  
+> 巡检汇总：共 **35** 站 ｜ **PASS: 26** ｜ **WARN: 9**（严禁 Cloudflare / CloudFront，精选低延迟一线大厂与名校，CDN 列透明标注）  
 > 关联一键体检脚本：`bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-linux-tuning/main/sni-check.sh)`
 
 ---
@@ -10,83 +10,83 @@
 
 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
-| `www.openssl.org` | OpenSSL 加密库官网 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 133 ms | OK |
-| `www.debian.org` | Debian Linux 官网 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 274 ms | OK |
-| `www.postgresql.org` | PostgreSQL 开源数据库 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 409 ms | OK |
-| `archlinux.org` | Arch Linux 官网 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 934 ms | OK |
+| `www.kernel.org` | Linux 内核官网 | **PASS** | TLSv1.3 | h2 | 200 | Fastly | 34 ms | OK |
+| `addons.mozilla.org` | Firefox 扩展商店 | **PASS** | TLSv1.3 | h2 | 200 | Fastly | 50 ms | OK |
+| `www.openssl.org` | OpenSSL 加密库官网 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 46 ms | OK |
+| `www.debian.org` | Debian Linux 官网 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 264 ms | OK |
+| `www.postgresql.org` | PostgreSQL 开源数据库 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 306 ms | OK |
 
 ## 美国 (US)
 
 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
-| `www.harvard.edu` | 哈佛大学官网 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 56 ms | OK |
-| `www.washington.edu` | 华盛顿大学官网 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 390 ms | OK |
-| `www.ufl.edu` | 佛罗里达大学官网 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 239 ms | OK |
-| `www.virginia.edu` | 弗吉尼亚大学官网 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 365 ms | OK |
-| `mirror.xtom.com` | 美国 xTom 开源镜像站 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 283 ms | OK |
+| `www.harvard.edu` | 哈佛大学官网 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 38 ms | OK |
+| `www.ups.com` | UPS 国际物流 | **PASS** | TLSv1.3 | h2 | 200 | Akamai | 113 ms | OK |
+| `www.ebay.com` | eBay 电商官网 | **PASS** | TLSv1.3 | h2 | 200 | Akamai | 115 ms | OK |
+| `www.airbnb.com` | Airbnb 爱彼迎 | **PASS** | TLSv1.3 | h2 | 200 | Akamai | 51 ms | OK |
+| `www.nvidia.com` | NVIDIA 英伟达官网 | **WARN** | TLSv1.3 | h2 | 307 | Akamai | 45 ms | 跳转(307) |
+| `www.amd.com` | AMD 芯片官网 | **WARN** | TLSv1.3 | h2 | 301 | Akamai | 90 ms | 跳转(301) |
 
 ## 加拿大 (CA)
 
 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
-| `www.uwo.ca` | 加拿大韦仕敦大学 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 146 ms | OK |
-| `www.torontomu.ca` | 多伦多都会大学 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 98 ms | OK |
+| `www.utoronto.ca` | 多伦多大学官网 | **PASS** | TLSv1.3 | h2 | 200 | Fastly | 45 ms | OK |
+| `www.aircanada.com` | 加拿大航空官网 | **WARN** | TLSv1.3 | h2 | 301 | Akamai | 92 ms | 跳转(301) |
+| `www.uwo.ca` | 加拿大韦仕敦大学 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 157 ms | OK |
 
 ## 日本 (JP)
 
 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
-| `www.yahoo.co.jp` | 日本雅虎门户 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 695 ms | OK |
-| `www.nii.ac.jp` | 日本国立信息学研究所 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 1716 ms | OK |
-| `www.ynu.ac.jp` | 横滨国立大学 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 2328 ms | OK |
+| `www.nintendo.co.jp` | 任天堂日本官网 | **WARN** | TLSv1.3 | h2 | 301 | Akamai | 138 ms | 跳转(301) |
+| `www.sony.jp` | 索尼日本官网 | **PASS** | TLSv1.3 | h2 | 200 | Akamai | 238 ms | OK |
+| `www.yahoo.co.jp` | 日本雅虎门户 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 805 ms | OK |
 
 ## 香港 (HK)
 
 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
-| `lib.hku.hk` | 香港大学图书馆 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 3926 ms | OK |
-| `www.hkapa.edu` | 香港演艺学院 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 525 ms | OK |
-| `mirror.xtom.com.hk` | 香港 xTom 开源镜像站 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 705 ms | OK |
-| `mirror.hk.leaseweb.net` | 香港 Leaseweb 镜像站 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 791 ms | OK |
+| `www.hkex.com.hk` | 香港交易所官网 | **WARN** | TLSv1.3 | h2 | 302 | Akamai | 519 ms | 跳转(302) |
+| `www.cityu.edu.hk` | 香港城市大学 | **PASS** | TLSv1.3 | h2 | 200 | OtherCDN | 246 ms | OK |
+| `www.cathaypacific.com` | 国泰航空官网 | **WARN** | TLSv1.3 | h2 | 301 | Akamai | 84 ms | 跳转(301) |
+| `www.mtr.com.hk` | 香港港铁官网 | **WARN** | TLSv1.3 | h2 | 301 | Akamai | 170 ms | 跳转(301) |
+| `www.ust.hk` | 香港科技大学 | **WARN** | TLSv1.3 | h2 | 308 | Direct | 437 ms | 跳转(308) |
 
 ## 新加坡 (SG)
 
 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
-| `mirror.sg.leaseweb.net` | 新加坡 Leaseweb 镜像站 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 717 ms | OK |
-| `mirror.freedif.org` | 新加坡 FreeDif 镜像站 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 551 ms | OK |
-| `mirror.sg.gs` | 新加坡 SG.GS 开源镜像 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 963 ms | OK |
-| `mirror.xtom.sg` | 新加坡 xTom 开源镜像 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 507 ms | OK |
+| `www.nus.edu.sg` | 新加坡国立大学 | **PASS** | TLSv1.3 | h2 | 200 | OtherCDN | 297 ms | OK |
+| `www.singaporeair.com` | 新加坡航空官网 | **WARN** | TLSv1.3 | h2 | 301 | Akamai | 184 ms | 跳转(301) |
+| `mirror.xtom.sg` | 新加坡 xTom 镜像站 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 550 ms | OK |
 
 ## 台湾 (TW)
 
 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
-| `www.twnic.tw` | 台湾网络信息中心 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 768 ms | OK |
-| `www.pccu.edu.tw` | 台湾中国文化大学 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 681 ms | OK |
-| `www.ncu.edu.tw` | 台湾中央大学 | **PASS** | TLSv1.3 | h2 | 403 | Direct | 1299 ms | OK |
+| `www.twnic.tw` | 台湾网络信息中心 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 730 ms | OK |
+| `www.pccu.edu.tw` | 台湾中国文化大学 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 789 ms | OK |
 
 ## 韩国 (KR)
 
 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
-| `www.ruliweb.com` | 韩国 Ruliweb 门户 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 361 ms | OK |
-| `ftp.kaist.ac.kr` | 韩国 KAIST 开源镜像 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 932 ms | OK |
-| `www.cafe24.com` | 韩国 Cafe24 平台 | **PASS** | TLSv1.3 | h2 | 405 | Direct | 1115 ms | OK |
+| `www.naver.com` | 韩国最大门户 Naver | **PASS** | TLSv1.3 | h2 | 200 | Akamai | 454 ms | OK |
+| `ftp.kaist.ac.kr` | 韩国 KAIST 开源镜像 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 1347 ms | OK |
 
 ## 欧洲 (EU)
 
 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
-| `www.hetzner.com` | 德国 Hetzner 官网 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 381 ms | OK |
-| `www.heise.de` | 德国 Heise 科技媒体 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 880 ms | OK |
-| `www.kth.se` | 瑞典皇家理工学院 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 812 ms | OK |
+| `www.bosch.com` | 德国博世官网 | **PASS** | TLSv1.3 | h2 | 200 | OtherCDN | 163 ms | OK |
+| `www.heise.de` | 德国 Heise 科技媒体 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 302 ms | OK |
+| `www.hetzner.com` | 德国 Hetzner 官网 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 285 ms | OK |
 
 ## 英国 (GB)
 
 | 域名 | 说明 | 状态 | TLS | ALPN | HTTP | CDN | 握手延迟 | 备注 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | ---: | :--- |
-| `www.st-andrews.ac.uk` | 英国圣安德鲁斯大学 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 474 ms | OK |
-| `www.kcl.ac.uk` | 伦敦国王学院 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 767 ms | OK |
-| `www.lse.ac.uk` | 伦敦政治经济学院 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 918 ms | OK |
-| `www.nottingham.ac.uk` | 英国诺丁汉大学 | **PASS** | TLSv1.3 | h2 | 200 | Direct | 743 ms | OK |
+| `www.bbc.com` | BBC 官网 | **PASS** | TLSv1.3 | h2 | 200 | Fastly | 120 ms | OK |
+| `www.cam.ac.uk` | 剑桥大学官网 | **PASS** | TLSv1.3 | h2 | 200 | Fastly | 203 ms | OK |
+| `www.arm.com` | 英国 ARM 芯片官网 | **PASS** | TLSv1.3 | h2 | 200 | Akamai | 146 ms | OK |
