@@ -18,7 +18,7 @@ Use this skill to deploy or audit a production-grade Xray-core node on the user'
    - `setup.sh` locks `3x-ui` to `127.0.0.1` by default. Keep it bound to `127.0.0.1` and provide the SSH local port-forwarding command (`ssh -L <port>:127.0.0.1:<port> root@<ip>`) unless the user explicitly asks otherwise.
 3. **Keep security defaults intact**:
    - Do not disable the default dual-layer outbound `TCP 25` (SMTP) block (`nftables` + Xray routing).
-   - Do not hardcode Cloudflare/Akamai/Fastly/CloudFront SNIs; let the script probe the built-in 35-domain 100% pure-origin (`Direct`) SNI pool directly from the target VPS.
+   - Do not hardcode Cloudflare or CloudFront SNIs; let the script probe the built-in 48-domain curated non-CF SNI pool (pure origin + enterprise CDN, zero Cloudflare/CloudFront) directly from the target VPS.
 
 ## Choose the Right Script
 
@@ -30,7 +30,7 @@ Use this skill to deploy or audit a production-grade Xray-core node on the user'
 Run as `root` over SSH:
 
 ```bash
-# 1. VLESS + TCP + REALITY + Vision (auto-picks lowest-RTT pure-origin Direct SNI)
+# 1. VLESS + TCP + REALITY + Vision (auto-picks lowest-RTT non-CF SNI)
 AUTO_YES=1 MODE=1 SUBMODE=2 PORT=443 bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/pure.sh)
 
 # 2. VLESS + XHTTP + REALITY
