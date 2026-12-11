@@ -163,7 +163,11 @@ def probe_host(item):
     if cdn in ("CF", "CloudFront"):
         warns.append(f"已切入{cdn}")
     if http_code in ("301", "302", "307", "308"):
-        warns.append(f"跳转({http_code})")
+        loc = hdrs.get("location", "").strip()
+        if loc.startswith("http://") or loc.startswith("https://"):
+            loc_host = loc.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0].lower()
+            if loc_host and loc_host != host.lower():
+                warns.append(f"跨域跳转({http_code}->{loc_host})")
 
     return {
         "host": host,
