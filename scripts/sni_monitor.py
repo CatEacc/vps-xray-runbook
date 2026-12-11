@@ -293,9 +293,11 @@ def main():
         "</table>",
         "",
         "### 字段说明（小白速查）",
-        "- **CDN 列**：`Direct` = 纯源站直连；`Akamai` / `Fastly` / `EntCDN`（Imperva、Azure 等）= 纯付费企业级 CDN，散户买不起账号，不会像免费 Cloudflare 那样被全网扫去零成本偷跑流量。",
-        "- **HTTP 301 / 302 / 307 / 308（仅限同域跳转）**：表格里标 `PASS` 的都是**同域名下**的多语言目录跳转（如 `www.amd.com/` -> `www.amd.com/en.html`），域名与证书完全不变，不影响 REALITY；若发生**跨域跳转**（跳去别的域名，如 `ust.hk -> hkust.edu.hk`），巡检脚本会自动标 `WARN` 告警并剔除。",
-        "- **HTTP 403**：大厂 WAF 拦截了脚本精简 `HEAD` 爬虫请求头，正常浏览器访问与 REALITY TLS 1.3 握手完全不受影响。",
+        "- **CDN 列**：`Direct` = 纯源站直连；`Akamai` / `Fastly` / `EntCDN`（Imperva、Azure 等）= 纯付费企业级 CDN，散户买不起账号，不会像免费 Cloudflare / CloudFront 那样被全网扫去零成本偷跑流量。",
+        "- **HTTP 301 / 302 / 307 / 308（跳转状态码怎么看）**：这 4 个数字全是网站的“指路牌”（301 / 308 为永久跳转，302 / 307 为临时跳转），**数字本身没有好坏之分，关键看它把你跳去哪儿了**：",
+        "  - **正常（标 `PASS`，放心用）**：**同域名下**进多语言/子目录（如 `www.amd.com/` -> `www.amd.com/en.html`、`www.uniqlo.com/` -> `www.uniqlo.com/us/en/`）。域名、IP、TLS 1.3 证书一字没变，全世界正常用户打开这些大厂官网都会触发同域跳转，不影响 REALITY 伪装。",
+        "  - **有问题（标 `WARN`，自动剔除）**：**跳去别的域名（跨域跳转）**（如 `www.ust.hk` -> `hkust.edu.hk`、`www.toyota.co.jp` -> `global.toyota`），或跳往套了 CF / 被墙站点。正常浏览器会立刻切去新域名，一直死磕旧域名特征反常且容易失效。",
+        "- **HTTP 403**：大厂 WAF 仅拦截了脚本精简 `HEAD` 爬虫请求头，正常浏览器访问与 REALITY TLS 1.3 握手完全不受影响。",
         "",
     ])
 
