@@ -23,7 +23,13 @@
   <a href="https://cateacc.github.io/"><b>Portal</b></a>
 </p>
 
+<p><strong>No exposed panel. No Cloudflare SNI. Production-ready in 15s.</strong></p>
+
 <sub><b>Production-grade Xray-core & 3x-ui one-click deployment scripts</b> — includes <code>setup.sh</code> (3x-ui web panel) and <code>pure.sh</code> (panel-free raw JSON, Debian/Ubuntu & Alpine OpenRC), with VLESS REALITY Vision, VLESS Encryption (ML-KEM-768 / X25519), XHTTP + Cloudflare CDN, Hysteria2 (<code>pinSHA256</code> + port hopping), multi-user residential relay routing, and default outbound TCP 25 blocking.</sub>
+
+<br /><br />
+
+<img src="demo_xray.gif" alt="vps-xray-runbook 15s one-line deployment demo" width="90%" />
 
 </div>
 

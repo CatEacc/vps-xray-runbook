@@ -26,7 +26,15 @@
 
 </div>
 
+<p align="center">
+  <strong>面板锁本地 · 拒偷免费 CF · 15 秒配出独享防封线路</strong>
+</p>
+
 **租一台自己的海外服务器，15 秒配出一条独享、稳定、防封锁、不漏流的干净线路**——手机、电脑、软路由通用。支持一行命令手动安装，也支持直接丢给 **Claude Code / Codex / Antigravity** 自动帮你配好。
+
+<p align="center">
+  <img src="demo_xray.gif" alt="vps-xray-runbook 一行命令 15 秒自动测速 48 站 SNI 并输出节点实录" width="90%" />
+</p>
 
 ---
 
