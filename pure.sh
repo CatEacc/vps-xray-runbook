@@ -211,6 +211,7 @@ ENABLE_ANTISTEAL="n"
 VLESS_ENC_AUTH="x25519"
 CF_DOMAIN="cf.example.com"
 CF_OPT_HOST="www.visa.com.hk"
+CF_ORIGIN_GUARD="${CF_ORIGIN_GUARD:-n}"
 ENABLE_RELAY="n"
 RES_IP=""
 RES_PORT=""
@@ -818,6 +819,8 @@ case "$MODE" in
             *) CF_OPT_HOST="www.visa.com.hk" ;;
         esac
         printf "  ${GREEN}-> 已选定 CF 优选入口:${R} ${WHITE}%s${R} ${DIM}(Host/SNI 保持 %s 不变)${R}\n" "$CF_OPT_HOST" "$CF_DOMAIN"
+        read -rp "$(printf "  ${YELLOW}是否给回源端口 %s 开启 Cloudflare 官方 IP 白名单防扫 (nftables 拒绝非 CF 直连扫描)？[y/N]: ${R}")" CF_ORIGIN_GUARD
+        CF_ORIGIN_GUARD="${CF_ORIGIN_GUARD:-n}"
         prompt_multi_clients "CF-VLESS-XHTTP-TLS"
         prompt_relay_ss
         ;;
@@ -1264,6 +1267,68 @@ stop() { ${NFT_BIN} delete table inet smtp_guard 2>/dev/null || true; }
 EOF
         chmod +x /etc/init.d/smtp-guard
         svc_enable_now smtp-guard
+    fi
+fi
+
+if [ "$MODE" = "2" ] && [[ "${CF_ORIGIN_GUARD:-n}" =~ ^[Yy]$ ]] && command -v nft >/dev/null 2>&1; then
+    _cf_v4=$(curl -fsSm 8 https://www.cloudflare.com/ips-v4 2>/dev/null | grep -E '^[0-9./]+$' || true)
+    _cf_v6=$(curl -fsSm 8 https://www.cloudflare.com/ips-v6 2>/dev/null | grep -E '^[0-9a-fA-F:/]+$' || true)
+    _cf_v4_cnt=$(printf '%s\n' "$_cf_v4" | grep -c '/' || true)
+    if [ "${_cf_v4_cnt:-0}" -ge 10 ]; then
+        _cf_v4_csv=$(printf '%s\n' "$_cf_v4" | paste -sd ',' -)
+        _cf_v6_csv=$(printf '%s\n' "$_cf_v6" | paste -sd ',' -)
+        mkdir -p /etc/nftables.d
+        {
+            echo "table inet cf_origin_guard"
+            echo "delete table inet cf_origin_guard"
+            echo "table inet cf_origin_guard {"
+            echo "    chain input {"
+            echo "        type filter hook input priority filter; policy accept;"
+            echo "        tcp dport ${LISTEN_PORT} iifname \"lo\" accept"
+            echo "        tcp dport ${LISTEN_PORT} ip saddr { ${_cf_v4_csv} } accept"
+            if [ -n "$_cf_v6_csv" ]; then
+                echo "        tcp dport ${LISTEN_PORT} ip6 saddr { ${_cf_v6_csv} } accept"
+            fi
+            echo "        tcp dport ${LISTEN_PORT} drop"
+            echo "    }"
+            echo "}"
+        } > /etc/nftables.d/cf-origin-guard.nft
+        NFT_BIN=$(command -v nft)
+        if nft -f /etc/nftables.d/cf-origin-guard.nft 2>/dev/null; then
+            if [ "$IS_SYSTEMD" = "1" ]; then
+                cat << EOF > /etc/systemd/system/cf-origin-guard.service
+[Unit]
+Description=Allow Only Cloudflare Origin IPs on CF Backhaul Port
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=${NFT_BIN} -f /etc/nftables.d/cf-origin-guard.nft
+ExecStop=${NFT_BIN} delete table inet cf_origin_guard
+
+[Install]
+WantedBy=multi-user.target
+EOF
+                systemctl daemon-reload && systemctl enable --now cf-origin-guard.service >/dev/null 2>&1 || true
+            elif [ -d /etc/init.d ]; then
+                cat << EOF > /etc/init.d/cf-origin-guard
+#!/sbin/openrc-run
+description="Allow Only Cloudflare Origin IPs on CF Backhaul Port"
+depend() { need net; }
+start() { ${NFT_BIN} -f /etc/nftables.d/cf-origin-guard.nft; }
+stop() { ${NFT_BIN} delete table inet cf_origin_guard 2>/dev/null || true; }
+EOF
+                chmod +x /etc/init.d/cf-origin-guard
+                svc_enable_now cf-origin-guard
+            fi
+            printf "  ${GREEN}-> [防扫已生效]${R} 回源端口 ${WHITE}%s${R} 已通过 nftables 锁定仅放行 Cloudflare 官方 IP 段（防 Censys/Shodan 直扫）。\n" "$LISTEN_PORT"
+        else
+            printf "  ${ORANGE}-> [警告] nftables 加载 cf-origin-guard 失败，已跳过回源白名单锁定。${R}\n" >&2
+        fi
+    else
+        printf "  ${ORANGE}-> [警告] 拉取 Cloudflare 官方 IP 段失败，已跳过回源白名单锁定以防误封。${R}\n" >&2
     fi
 fi
 
