@@ -257,7 +257,7 @@ try:
         elif "x-amz-cf-id" in hdrs or "x-amz-cf-pop" in hdrs or "cloudfront" in via or "cloudfront" in srv:
             cdn = "CloudFront"
         elif any(k in hdrs for k in ("x-iinfo", "x-sucuri-id", "x-azure-ref", "x-vercel-id", "x-nf-request-id", "x-pantheon-styx-hostname")):
-            cdn = "OtherCDN"
+            cdn = "EntCDN"
         if cdn == "Direct":
             try:
                 dreq = urllib.request.Request(f"https://dns.google/resolve?name={h}&type=A", headers={"User-Agent": "CatEacc-SNI-Check/2.0"})
@@ -272,7 +272,7 @@ try:
                 elif "cloudfront" in cnames:
                     cdn = "CloudFront"
                 elif any(k in cnames for k in ("incapdns", "imperva", "edgecast", "azureedge", "azurefd", "pantheonsite", "stackpath", "cdn77", "bunnycdn", "sucuri", "adobeaemcloud")):
-                    cdn = "OtherCDN"
+                    cdn = "EntCDN"
             except Exception:
                 pass
     except Exception:
@@ -316,12 +316,13 @@ try:
     warns = []
     if ver != "TLSv1.3": warns.append(f"TLS={ver}")
     if alpn != "h2": warns.append(f"ALPN={alpn}")
-    if cdn != "Direct": warns.append(f"套了 {cdn} 公共 CDN")
+    if cdn in ("CF", "CloudFront"): warns.append(f"套了 {cdn} 免费公共 CDN")
     if cn_warn: warns.append(cn_warn)
+    cdn_desc = "纯源站(Direct)" if cdn == "Direct" else f"付费企业CDN({cdn})"
     if warns:
         print(f"WARN|{ver}/{alpn} {rtt:.0f}ms | {cn_note} | 风险: {'; '.join(warns)}")
     else:
-        print(f"OK|{ver}/{alpn} {rtt:.0f}ms | 纯源站(Direct) | 无国内 CDN | {cn_note}")
+        print(f"OK|{ver}/{alpn} {rtt:.0f}ms | {cdn_desc} | 无国内 CDN | {cn_note}")
 except Exception as e:
     print(f"WARN|443 握手失败 ({e})")
 CHKPY
