@@ -19,6 +19,12 @@ Use this skill to deploy or audit a production-grade Xray-core node on the user'
 3. **Keep security defaults intact**:
    - Do not disable the default dual-layer outbound `TCP 25` (SMTP) block (`nftables` + Xray routing).
    - Do not hardcode Cloudflare or CloudFront SNIs; let the script probe the built-in 48-domain curated non-CF SNI pool (pure origin + enterprise CDN, zero Cloudflare/CloudFront) directly from the target VPS.
+   - For Mode 2 (Cloudflare CDN), you may pass `CF_ORIGIN_GUARD=y` to lock the backhaul port (e.g., `2053`) via `nftables` to Cloudflare official origin IP ranges only (anti-scan against Censys/Shodan).
+4. **If the user asks to harden SSH (change port or disable password login)**:
+   - Check `/etc/ssh/sshd_config.d/` (especially `50-cloud-init.conf`) for cloud-provider drop-ins that silently override `PasswordAuthentication` or `Port`.
+   - On Ubuntu 22.10–23.10 with systemd socket activation, check `ssh.socket` in addition to `ssh.service`.
+   - Always verify the final effective config with `sshd -T | grep -E '^(port|permitrootlogin|passwordauthentication)'` and test a new SSH connection **before** closing the current session.
+   - Optional: offer `vps-linux-tuning/ssh-alert.sh` for non-blocking PAM Telegram SSH login alerts.
 
 ## Choose the Right Script
 
