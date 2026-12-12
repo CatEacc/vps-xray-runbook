@@ -106,8 +106,6 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/pure.sh)
 ```
 
-![vps-xray-runbook 无面板纯 JSON 版终端菜单](https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/xray_pure_menu.png)
-
 #### 方式 C：不会连 SSH？让 AI Agent 一句话帮你全自动配好
 
 本仓库内置标准 AI Skill [`skills/cateacc-xray/SKILL.md`](skills/cateacc-xray/SKILL.md)。把下面这段填空模板发给你电脑里的 **Claude Code / Codex / Antigravity** 即可自动完成部署与验收（密码别直接发在聊天里）：
