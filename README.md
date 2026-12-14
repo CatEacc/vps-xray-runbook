@@ -86,7 +86,14 @@
 
 ---
 
-### 第 2 步：一键部署（三选一）
+### 第 2 步：一键部署（按需求选形态）
+
+| 你现在的需求 | 推荐形态 | 一句话说明 |
+| :--- | :--- | :--- |
+| 需要可视化面板、多客户流量限额 | **方式 A：`setup.sh`** | 3x-ui 面板默认锁死 `127.0.0.1`，仅 SSH 隧道访问 |
+| 小内存 / Alpine / 后量子 VLESS Encryption | **方式 B：`pure.sh`** | 无面板纯原生 JSON，常驻仅 ~25 MB |
+| IP 被墙或晚高峰直连丢包卡顿 | **方案 1 模式 2（CF CDN）** | 自动优选 CF 入口 + 可选源站白名单防扫描 |
+| 懒得敲命令，手里有 AI 编程工具 | **方式 C：AI Agent Skill** | 装进 Claude Code / Codex / Cursor / Antigravity 自动配 |
 
 #### 方式 A：3x-ui 可视化面板版（`setup.sh`，适合多客户管理与流量限额）
 
@@ -108,7 +115,13 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 #### 方式 C：不会连 SSH？让 AI Agent 一句话帮你全自动配好
 
-本仓库内置标准 AI Skill [`skills/cateacc-xray/SKILL.md`](skills/cateacc-xray/SKILL.md)。把下面这段填空模板发给你电脑里的 **Claude Code / Codex / Antigravity** 即可自动完成部署与验收（密码别直接发在聊天里）：
+本仓库内置标准 AI Skill [`skills/cateacc-xray/SKILL.md`](skills/cateacc-xray/SKILL.md)，支持 **Claude Code / Codex / Cursor / Antigravity** 等主流智能体一键安装：
+
+```bash
+npx skills add CatEacc/vps-xray-runbook
+```
+
+也可以直接把下面这段模板发给你的 AI 智能体自动完成部署与验收（密码别直接发在聊天里）：
 
 ```text
 请读取 https://github.com/CatEacc/vps-xray-runbook 中的 skills/cateacc-xray/SKILL.md，
