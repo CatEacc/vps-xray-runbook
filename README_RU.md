@@ -50,8 +50,12 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 AUTO_YES=1 MODE=1 SUBMODE=2 PORT=443 bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/pure.sh)
 ```
 
-### Вариант 3: Автоустановка через AI-агента (Claude Code / Codex / Antigravity)
-Не хотите настраивать SSH вручную? Репозиторий включает готовый [`skills/cateacc-xray/SKILL.md`](skills/cateacc-xray/SKILL.md) — просто передайте ссылку на этот репозиторий вашему AI-агенту и попросите развернуть узел на вашем VPS.
+### Вариант 3: Автоустановка через AI-агента (Claude Code / Codex / Cursor / Antigravity)
+Не хотите настраивать SSH вручную? Установите встроенный [`skills/cateacc-xray/SKILL.md`](skills/cateacc-xray/SKILL.md) одной командой или просто передайте ссылку на репозиторий вашему AI-агенту:
+
+```bash
+npx skills add CatEacc/vps-xray-runbook
+```
 
 ---
 

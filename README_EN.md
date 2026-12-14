@@ -53,6 +53,13 @@ Best for minimal footprint (~20-30MB RAM), zero database overhead, Alpine OpenRC
 bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/pure.sh)
 ```
 
+### Option 3: AI Agent Skill (Claude Code / Codex / Cursor / Antigravity)
+Prefer letting an AI agent handle deployment and verification? Install the bundled [`skills/cateacc-xray/SKILL.md`](skills/cateacc-xray/SKILL.md) with one command:
+
+```bash
+npx skills add CatEacc/vps-xray-runbook
+```
+
 ---
 
 ## setup.sh vs pure.sh
