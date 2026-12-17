@@ -58,6 +58,9 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 2. 协议形态输入 **`2`** 回车（选 `VLESS + raw + REALITY + Vision`，小火箭 / v2rayN / Clash 全客户端通吃）。
 3. 后面的「监听端口」「优选 SNI」「是否中转海外家宽」**全部直接按回车走默认**即可（脚本会自动按机房地区并发测速、做四重体检挑出最优伪装域名）。
 
+> **进阶玩法（有自有域名想「REALITY 偷自己」）**：
+> 如果手里有闲置域名，想彻底消除机房 IP 与大厂 SNI 的 ASN 差异，先在 Cloudflare 添加一条指向本机 IP 的 **灰云（仅 DNS，务必关掉小黄云）** A 记录，然后跑到 SNI 菜单时选 **`[5] 偷自己域名（Caddy 自动建站）`** 输入域名即可。脚本会自动装 Caddy、签 Let's Encrypt TLS 1.3 证书、把回落指向 `127.0.0.1:8443` 并通过独立 `nftables` 规则封锁外网直连 `8443`；部署完用浏览器直接打开 `https://你的域名` 看到正常网页和 HTTPS 小锁即验收通过。
+
 
 > **Debian 12 实机运行 `setup.sh` 交互过程**：
 >
@@ -184,8 +187,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 2. **Cloudflare SSL/TLS 加密模式**：左侧点 **SSL/TLS -> 概述**，把加密模式选为 **`Full`（完全）**。
    - 千万不要选 `Flexible`（会 521/死循环），也不要选 `Full (Strict)`（自签证书必报 `526`）。
 3. **VPS 跑脚本选模式 `[2]`**：
-   - 运行 `setup.sh` -> 选 **`[2] Cloudflare CDN 优选`** -> 输入刚才解析的域名 `node.你的域名.com` -> 监听端口直接回车默认 **`2053`**。
-   - 优选入口直接回车选 **`[1] www.visa.com.hk`**（经大陆三网实测可用的企业级入口），脚本跑完会直接打印**已经替你填好优选入口的最终二维码**，扫码即用。
+   - 运行 `setup.sh` -> 选 **`[2] Cloudflare CDN 优选`** -> 回源端口直接回车默认 **`2053`** -> 输入刚才解析的域名 `node.你的域名.com`。
+   - 优选入口已按 **4 个独立 CF 企业 IP 段**错开（`104.18.*` `www.visa.com.hk` / `172.64.*` `www.udacity.com` / `162.159.*` `time.is` / `104.16.*` `www.shopify.com`，也可手动填 `CloudflareST` 自测 IP）。直接回车默认选 `[1]`，脚本跑完不仅会打印**主选优选二维码**，还会自动附带 **2 条跨 IP 段备用链接**；全部导入客户端后在本地一键测真连接延迟，哪个段在你家宽带快就切哪个。
 
 > **Cloudflare 两条铁律**：
 > 1. CF 免费版小黄云（HTTPS）只支持固定 6 个端口：**`443`、`2053`、`2083`、`2087`、`2096`、`8443`**，切勿改成其他端口。
@@ -197,7 +200,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 | 遇到的问题 | 最可能原因 | 10 秒解决办法 |
 | :--- | :--- | :--- |
-| **SSH / FinalShell 连不上，报 `Connection timed out` 或 `Connection closed by ... port 22`** | IP 被墙 / 输错密码太多次触发 `fail2ban` 封了自己家里 IP（同一电脑终端和 FinalShell 会一起被拦）/ 梯子套娃 / 安全组没放行 | 先关掉电脑梯子或连**手机 4G/5G 热点**换个 IP 试连；连上（或进商家后台 VNC）后运行 `fail2ban-client unban --all` 即可一键解封家里 IP；若 `ping.pe` 海外绿国内红则挂代理连 |
+| **SSH / FinalShell 连不上，报 `Connection timed out` 或 `Connection closed by ... port 22`** | IP 被墙 / 旧版脚本输错密码太多次触发 `fail2ban` 封了自己家里 IP / 梯子套娃 / 安全组没放行 | 新版脚本已自动把当前 SSH 来源 IP 加进 `ignoreip` 白名单并放宽阈值；若仍被误封，先关电脑梯子或连**手机 4G/5G 热点**换个 IP 连上（或进商家后台 VNC），执行 `fail2ban-client unban --all` 一键解封 |
+| **只装了模式 `[3]`（Hysteria 2），进 3x-ui 面板看到没节点也没客户端，但链接能正常用** | Hysteria 2 走的是独立官方服务端 `hysteria-server`（UDP 8443），不归 3x-ui（Xray）管理 | **完全正常，不是 Bug**；若要在 3x-ui 里看到节点，再跑一次脚本选模式 `[1]` 或 `[2]` 即可，与 Hy2 完全共存不冲突 |
 | **直连 VLESS REALITY 晚高峰很卡、丢包严重** | 廉价普通机房（如 RackNerd）没有中国大陆回国优化线路，属于线路问题而非脚本问题 | 改用模式 **`[2]` Cloudflare CDN 优选**（自带实测企业级入口）或模式 **`[3]` Hysteria 2** |
 | **小火箭能导入、延迟测试（Ping）也通，但内外网都打不开** | 延迟测试只是 TCPing 端口，不代表 REALITY 握手成功；老版小火箭/旧指纹不兼容 Xray v26.x 后量子握手，叠加全局路由选了「代理」或导入了坏配置 | 1）先把小火箭升级到 App Store 最新版；2）全局路由改选「配置」并切回 `default.conf` 或上面第 2 步的防漏配置；3）节点编辑里把指纹改为 `chrome`（新版 Chrome 140+）或 `safari` |
 | **Clash / Mihomo 导入 REALITY 节点一直超时报 `REALITY authentication failed`** | Mihomo 默认关闭后量子握手，无法匹配 Xray v26.x + 后量子 SNI | 升级 Mihomo 内核到最新版，并在节点 `reality-opts:` 下添加 `support-x25519mlkem768: true` |
