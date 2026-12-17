@@ -62,6 +62,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 >
 > ![实机运行 setup.sh 交互选择截图](docs/images/real_shot1_interactive.png)
 
+等待约 30 秒 ~ 1 分钟，脚本会自动装好底层 BBR 内核调优、Xray 与 3x-ui 面板。
+
 <details>
 <summary><b>进阶选读（有自有域名）：REALITY「偷自己」一键部署实拍（点击展开）</b></summary>
 
@@ -77,14 +79,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 </details>
 
-等待约 30 秒 ~ 1 分钟，脚本会自动装好底层 BBR 内核调优、Xray 与 3x-ui 面板。
-
 ---
 
 ## 第 2 步：扫码导入手机 / 电脑，直接起飞
 
-跑完之后，屏幕上会清晰列出 **3 块核心信息**，对照下图看：
-
+跑完之后，屏幕上会依次输出 **3x-ui 面板登录信息**、**`vless://` 节点链接** 和 **终端二维码**：
 
 > **部署完成界面 & 终端二维码示例**：
 >
@@ -92,7 +91,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 >
 > ![实机终端打印可直接扫码的二维码截图](docs/images/real_shot3_qr.png)
 
-- **区域 A（下载正版软件 + 导入节点直接上网）**：拿出手机或电脑装好对应客户端（**请只从下面官方地址下载，切勿百度搜索防下到盗版木马**），扫描二维码或复制 `vless://` / `hysteria2://` 链接导入：
+> **先做一件事**：把屏幕打印出来的 **3x-ui 面板初始账号、随机密码与 SSH 隧道命令** 截图或记到备忘录（为保安全，脚本绝不把明文密码存进硬盘；面板打开方式见下方第 3 步）。
+
+### 2.1 下载正版客户端并导入节点
+
+拿出手机或电脑装好对应客户端（**请只从下面官方地址下载，切勿百度搜索防下到盗版木马**），扫描二维码或复制 `vless://` / `hysteria2://` 链接导入：
   - **Windows（推荐 v2rayN）**：
     1. 下载：[v2rayN 官方 Releases](https://github.com/2dust/v2rayN/releases) -> 展开底部的 **Assets**，选 **`v2rayN-windows-64.zip`**（约 161 MB，自带运行环境；Mac M 系列芯片选 `v2rayN-macos-arm64.dmg`）下载并**完整解压** -> 双击 `v2rayN.exe`。
     2. 导入：复制终端里的 `vless://...` 链接 -> 点一下 v2rayN 窗口按 **`Ctrl + V`** -> 选中导入的节点按**回车**设为当前活动服务器。
@@ -109,7 +112,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
     1. 下载：App Store 登录**美区 / 外区 Apple ID** 购买正版 **Shadowrocket**（**务必更新到 App Store 最新版本**，老版本不兼容 Xray 新版后量子握手）。
     2. 导入并开启：点左上角扫码（或复制链接后打开小火箭自动提示添加）-> 选中节点 -> **打开顶部连接开关** -> 确认「全局路由」为 **「配置」**。
   - **macOS / Clash 用户**：可装 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev/releases)，配套模板见 [`CatEacc/vps-clash-runbook`](https://github.com/CatEacc/vps-clash-runbook)。
-- **（强烈推荐）一键导入 AI & 跨境防漏分流规则**（免手敲，屏蔽 QUIC/STUN 防漏真 IP、锁死 AI 全家桶与海外社媒、国内直连不浪费流量）：
+
+### 2.2 一键导入 AI & 跨境防漏分流规则（强烈推荐）
+
+免手敲，屏蔽 QUIC/STUN 防漏真 IP、锁死 AI 全家桶与海外社媒、国内直连不浪费流量：
   - **v2rayN（Windows / Mac 电脑）**：进 `设置 -> 路由设置 -> 添加 -> 从订阅 Url 中导入规则`（域名解析策略选 `IPIfNonMatch`），直接粘贴下方链接：
     ```text
     https://raw.githubusercontent.com/CatEacc/vps-ip-check/main/rules/v2rayn_ai_antileak.json
@@ -119,8 +125,6 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
     ```text
     https://raw.githubusercontent.com/CatEacc/vps-ip-check/main/rules/shadowrocket_ai_antileak.conf
     ```
-- **区域 B（立刻保存密码）**：立刻把屏幕打印出来的 **3x-ui 面板初始账号和随机密码** 截图或记到备忘录（为保安全，脚本绝不把明文密码存进硬盘）。
-- **区域 C（面板地址）**：如果以后想在网页后台看流量或给朋友加账号，看下面第 3 步。
 
 ---
 
@@ -190,21 +194,21 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 ## 第 4 步（选读）：IP 被墙 / 晚高峰卡顿 -> Cloudflare CDN 优选救砖
 
-如果你的 VPS IP 不幸被墙了，或者直连晚高峰丢包严重，只需要花 10 块钱买一个托管在 Cloudflare 的域名，照着下面 **3 步** 就能救活并跑出企业级优选速度：
+如果你的 VPS IP 不幸被墙了，或者直连晚高峰丢包严重，只需要花 10 块钱买一个托管在 Cloudflare 的**自有域名**，照着下面 **3 步** 就能救活并跑出企业级优选速度（**注意：走 CF 优选必须有自己的域名托管在 Cloudflare；如果没有域名，直接用免域名的模式 `[1]` REALITY 或模式 `[3]` Hysteria 2 即可**）：
 
-#### 4.1 Cloudflare 添加小黄云 DNS 解析
+### 4.1 Cloudflare 添加小黄云 DNS 解析
 
 进 Cloudflare 后台 -> 选中你的域名 -> 左侧点 **DNS** -> 添加 `A` 记录，名称填 `cf`，IPv4 填你的 VPS IP，**代理状态必须点亮小黄云（Proxied / 已代理）**，点保存：
 
 ![Cloudflare 添加小黄云 A 记录](docs/images/guide_cf_dns.png)
 
-#### 4.2 SSL/TLS 加密模式选「完整（Full）」
+### 4.2 SSL/TLS 加密模式选「完整（Full）」
 
 左侧点 **SSL/TLS -> 概述**，把加密模式选为 **`完整`（Full）** 并拉到底部点保存（千万不要选 `灵活` 会死循环，也不要选 `完整（严格）` 自签证书必报 `526`）：
 
 ![Cloudflare SSL/TLS 选择完整模式](docs/images/guide_cf_ssl_full.png)
 
-#### 4.3 VPS 跑脚本选模式 `[2]`（一次吐出 3 条跨段优选链接）
+### 4.3 VPS 跑脚本选模式 `[2]`（一次吐出 3 条跨段优选链接）
 
 运行 `setup.sh` -> 选 **`[2] Cloudflare CDN 优选`** -> 回源端口直接回车默认 **`2053`** -> 输入 `cf.你的域名.com`。
 
