@@ -60,6 +60,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 > **进阶玩法（有自有域名想「REALITY 偷自己」）**：
 > 如果手里有闲置域名，想彻底消除机房 IP 与大厂 SNI 的 ASN 差异，先在 Cloudflare 添加一条指向本机 IP 的 **灰云（仅 DNS，务必关掉小黄云）** A 记录，然后跑到 SNI 菜单时选 **`[5] 偷自己域名（Caddy 自动建站）`** 输入域名即可。脚本会自动装 Caddy、签 Let's Encrypt TLS 1.3 证书、把回落指向 `127.0.0.1:8443` 并通过独立 `nftables` 规则封锁外网直连 `8443`；部署完用浏览器直接打开 `https://你的域名` 看到正常网页和 HTTPS 小锁即验收通过。
+>
+> ![Cloudflare 添加灰云 A 记录](docs/images/guide_self_steal_dns.png)
+>
+> ![REALITY 菜单选择偷自己域名](docs/images/guide_self_steal_menu.png)
 
 
 > **Debian 12 实机运行 `setup.sh` 交互过程**：
@@ -183,12 +187,16 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 ![第 4 步：Cloudflare CDN 优选救砖 3 步图解](docs/images/guide_step5_cf.png)
 
-1. **Cloudflare DNS 解析**：进 Cloudflare 后台 -> 选中你的域名 -> 左侧点 **DNS** -> 添加 `A` 记录，名称填 `node`，IPv4 填你的 VPS IP，**代理状态必须点亮小黄云（Proxied）**。
-2. **Cloudflare SSL/TLS 加密模式**：左侧点 **SSL/TLS -> 概述**，把加密模式选为 **`Full`（完全）**。
+1. **Cloudflare DNS 解析**：进 Cloudflare 后台 -> 选中你的域名 -> 左侧点 **DNS** -> 添加 `A` 记录，名称填 `cf`，IPv4 填你的 VPS IP，**代理状态必须点亮小黄云（Proxied / 已代理）**。
+   ![Cloudflare 添加小黄云 A 记录](docs/images/guide_cf_dns.png)
+2. **Cloudflare SSL/TLS 加密模式**：左侧点 **SSL/TLS -> 概述**，把加密模式选为 **`Full`（完整）** 并点保存。
    - 千万不要选 `Flexible`（会 521/死循环），也不要选 `Full (Strict)`（自签证书必报 `526`）。
+   ![Cloudflare SSL/TLS 选择完整模式](docs/images/guide_cf_ssl_full.png)
 3. **VPS 跑脚本选模式 `[2]`**：
-   - 运行 `setup.sh` -> 选 **`[2] Cloudflare CDN 优选`** -> 回源端口直接回车默认 **`2053`** -> 输入刚才解析的域名 `node.你的域名.com`。
+   - 运行 `setup.sh` -> 选 **`[2] Cloudflare CDN 优选`** -> 回源端口直接回车默认 **`2053`** -> 输入刚才解析的域名 `cf.你的域名.com`。
    - 优选入口已按 **4 个独立 CF 企业 IP 段**错开（`104.18.*` `www.visa.com.hk` / `172.64.*` `www.udacity.com` / `162.159.*` `time.is` / `104.16.*` `www.shopify.com`，也可手动填 `CloudflareST` 自测 IP）。直接回车默认选 `[1]`，脚本跑完不仅会打印**主选优选二维码**，还会自动附带 **2 条跨 IP 段备用链接**；全部导入客户端后在本地一键测真连接延迟，哪个段在你家宽带快就切哪个。
+   ![Cloudflare 4 个独立 IP 段优选菜单](docs/images/guide_cf_opt_menu.png)
+   ![部署完成自动输出主选与 2 条跨段备用链接](docs/images/guide_cf_opt_3links.png)
 
 > **Cloudflare 两条铁律**：
 > 1. CF 免费版小黄云（HTTPS）只支持固定 6 个端口：**`443`、`2053`、`2083`、`2087`、`2096`、`8443`**，切勿改成其他端口。
