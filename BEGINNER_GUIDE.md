@@ -192,8 +192,6 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 如果你的 VPS IP 不幸被墙了，或者直连晚高峰丢包严重，只需要花 10 块钱买一个托管在 Cloudflare 的域名，照着下面 **3 步** 就能救活并跑出企业级优选速度：
 
-![第 4 步：Cloudflare CDN 优选救砖 3 步图解](docs/images/guide_step5_cf.png)
-
 #### 4.1 Cloudflare 添加小黄云 DNS 解析
 
 进 Cloudflare 后台 -> 选中你的域名 -> 左侧点 **DNS** -> 添加 `A` 记录，名称填 `cf`，IPv4 填你的 VPS IP，**代理状态必须点亮小黄云（Proxied / 已代理）**，点保存：
