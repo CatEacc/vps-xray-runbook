@@ -6,6 +6,8 @@
 # 规范: 100% 对齐 Project X / RPRX 官方文档 (XHTTP / Vision REALITY / mldsa65 / VLESS Encryption / SS-2022)
 # ==============================================================================
 set -euo pipefail
+export PYTHONUTF8=1
+export PYTHONIOENCODING=utf-8
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 SCRIPT_TMPDIR=$(mktemp -d /tmp/xray-pure.XXXXXX)
 trap 'rm -rf /tmp/pure_result.txt "${SCRIPT_TMPDIR:-}"' EXIT
