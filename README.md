@@ -1,6 +1,6 @@
 # 介绍
 
-超好用的 Xray & 3x-ui 一键安装与安全运维脚本；支持 REALITY、后量子 VLESS Encryption、Hy2、48 站非 CF SNI 与防封基线
+最好用的 Xray & 3x-ui 一键安装脚本 & 管理脚本
 
 # 特点
 
