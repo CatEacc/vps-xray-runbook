@@ -71,7 +71,7 @@ jobs:
           chmod +x /tmp/xray-ci/xray
           python3 - << 'PY'
           import json, subprocess
-          c = json.load(open("config.example.json", encoding="utf-8"))
+          c = json.load(open("docs/config.example.json", encoding="utf-8"))
           out = subprocess.check_output(["/tmp/xray-ci/xray", "x25519"], text=True)
           priv = [l.split(":", 1)[1].strip() for l in out.splitlines() if "Private" in l][0]
           c["inbounds"][0]["streamSettings"]["realitySettings"]["privateKey"] = priv
