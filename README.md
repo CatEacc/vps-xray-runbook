@@ -43,7 +43,7 @@
 
 门户与在线防漏自检：https://cateacc.github.io/
 
-5 分钟图文教程：[docs/BEGINNER_GUIDE.md](docs/BEGINNER_GUIDE.md) · [48 站 SNI 看板](SNI_STATUS.md) · [底层手搓手册](docs/MANUAL_RUNBOOK.md) · [English](docs/README_EN.md) · [Русский](docs/README_RU.md)
+5 分钟图文教程：[GitHub Wiki 保姆教程与 CF 排障手册](https://github.com/CatEacc/vps-xray-runbook/wiki) · [docs/BEGINNER_GUIDE.md](docs/BEGINNER_GUIDE.md) · [48 站 SNI 看板](SNI_STATUS.md) · [底层手搓手册](docs/MANUAL_RUNBOOK.md) · [English](docs/README_EN.md) · [Русский](docs/README_RU.md)
 
 原生双 ISP 家宽（美国 ATT / Verizon / 台湾 HiNet，合租/独享按需定制，私信看实测与报价）：https://t.me/yuanshenSHBot
 
