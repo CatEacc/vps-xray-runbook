@@ -111,7 +111,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
   - **iPhone / iPad（推荐 Shadowrocket 小火箭）**：
     1. 下载：App Store 登录**美区 / 外区 Apple ID** 购买正版 **Shadowrocket**（**务必更新到 App Store 最新版本**，老版本不兼容 Xray 新版后量子握手）。
     2. 导入并开启：点左上角扫码（或复制链接后打开小火箭自动提示添加）-> 选中节点 -> **打开顶部连接开关** -> 确认「全局路由」为 **「配置」**。
-  - **macOS / Clash 用户**：可装 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev/releases)，配套模板见 [`CatEacc/vps-clash-runbook`](https://github.com/CatEacc/vps-clash-runbook)。
+  - **macOS / Mihomo 用户**：优先使用 `v2rayN`（macOS ARM64/Intel 原生版），习惯 Mihomo 内核可装 [FlClash](https://github.com/chen08209/FlClash/releases)，配套模板见 [`CatEacc/vps-clash-runbook`](https://github.com/CatEacc/vps-clash-runbook)。
 
 ### 2.2 一键导入 AI & 跨境防漏分流规则（强烈推荐）
 
