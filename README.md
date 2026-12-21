@@ -28,6 +28,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 npx skills add CatEacc/vps-xray-runbook
 ```
 
+> 实在看不懂？联系 [@yuanshenSHBot](https://t.me/yuanshenSHBot) 购买优化线路/家宽，或支付 5U（35 人民币）提供技术支持。
+
 ### 第 2 步：全程一路按回车，不要乱填
 
 - 脚本跑起来后会出现中文菜单和几个 `[y/N]` 提问，**看不懂的选项一律直接按回车用默认值**。
