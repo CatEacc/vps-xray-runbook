@@ -4,8 +4,6 @@
 
 提供两条路线：**无面板纯原生版（`pure.sh`，常驻 ~25MB，新手首选）** 与 **3x-ui 网页面板版（`setup.sh`，默认锁死 `127.0.0.1` 仅 SSH 隧道访问）**。
 
-> **自建机房推荐（含 AFF 官网同价）**：[搬瓦工 BandwagonHost（优惠码 `BWHCGLUKKB` 立减 6.77%）](https://bandwagonhost.com/aff.php?aff=86554) · [DMIT 美西 / 亚太三网优化](https://www.dmit.io/aff.php?aff=27495)
-
 ![Xray & 3x-ui 交互菜单实拍](docs/xray_menu.png)
 
 # 纯新手 3 步直接上网（不用懂技术）
@@ -30,6 +28,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 npx skills add CatEacc/vps-xray-runbook
 ```
 
+> 还没买 VPS？自建机房推荐（含 AFF 官网同价）：[搬瓦工 BandwagonHost（优惠码 `BWHCGLUKKB` 立减 6.77%）](https://bandwagonhost.com/aff.php?aff=86554) · [DMIT 美西 / 亚太三网优化](https://www.dmit.io/aff.php?aff=27495)
+>
 > 实在看不懂？联系 [@yuanshenSHBot](https://t.me/yuanshenSHBot) 购买优化线路/家宽，或支付 5U（35 人民币）提供技术支持。
 
 ### 第 2 步：全程一路按回车，进阶项按需开启
