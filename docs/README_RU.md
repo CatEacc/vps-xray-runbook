@@ -88,7 +88,7 @@ npx skills add CatEacc/vps-xray-runbook
 | Репозиторий | Назначение |
 | :--- | :--- |
 | [CatEacc/vps-xray-runbook](https://github.com/CatEacc/vps-xray-runbook) | Развертывание Xray-core и 3x-ui (`setup.sh` и `pure.sh`) |
-| [CatEacc/vps-singbox-runbook](https://github.com/CatEacc/vps-singbox-runbook) | Чистый sing-box v1.14.8 без предупреждений об устаревании (~20 МБ ОЗУ) |
+| [CatEacc/vps-singbox-runbook](https://github.com/CatEacc/vps-singbox-runbook) | Чистый sing-box v1.14+ без предупреждений об устаревании (~20 МБ ОЗУ) |
 | [CatEacc/vps-linux-tuning](https://github.com/CatEacc/vps-linux-tuning) | Тюнинг ядра Linux (BBR + FQ), защита от OOM и проверка SNI |
 | [CatEacc/vps-clash-runbook](https://github.com/CatEacc/vps-clash-runbook) | Настройка клиентов Clash / Mihomo / Shadowrocket / v2rayN и правила защиты от утечек |
 | [CatEacc/vps-ip-check](https://github.com/CatEacc/vps-ip-check) | Аудит чистоты IP по нескольким базам и проверка утечек VPS |

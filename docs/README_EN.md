@@ -98,7 +98,7 @@ Xray-core v26+ removed `allowInsecure` to prevent silent MITM attacks. When depl
 For security, 3x-ui listens only on `127.0.0.1`. Use the SSH local port-forwarding command printed at the end of installation (for example `ssh -L <port>:127.0.0.1:<port> root@<vps-ip>`) and open `https://127.0.0.1:<port>/<basepath>` locally.
 
 ### Which script should I choose if I want sing-box instead of Xray?
-Use the sister repository [CatEacc/vps-singbox-runbook](https://github.com/CatEacc/vps-singbox-runbook), which targets `sing-box v1.14.8` with zero deprecation warnings and ~20MB RAM footprint.
+Use the sister repository [CatEacc/vps-singbox-runbook](https://github.com/CatEacc/vps-singbox-runbook), which targets `sing-box v1.14+` with zero deprecation warnings and ~20MB RAM footprint.
 
 ---
 
@@ -107,7 +107,7 @@ Use the sister repository [CatEacc/vps-singbox-runbook](https://github.com/CatEa
 | Repository | Purpose |
 | :--- | :--- |
 | [CatEacc/vps-xray-runbook](https://github.com/CatEacc/vps-xray-runbook) | Xray-core & 3x-ui one-click deployment (`setup.sh` & `pure.sh`) |
-| [CatEacc/vps-singbox-runbook](https://github.com/CatEacc/vps-singbox-runbook) | sing-box v1.14.8 zero-deprecation single-binary deployment (`singbox.sh`) |
+| [CatEacc/vps-singbox-runbook](https://github.com/CatEacc/vps-singbox-runbook) | sing-box v1.14+ zero-deprecation single-binary deployment (`singbox.sh`) |
 | [CatEacc/vps-linux-tuning](https://github.com/CatEacc/vps-linux-tuning) | Linux kernel BBR + FQ tuning, anti-OOM buffers, and TCP 25 guard |
 | [CatEacc/vps-clash-runbook](https://github.com/CatEacc/vps-clash-runbook) | Clash / Mihomo / FlClash / Shadowrocket / v2rayN client setup & AI anti-leak rules |
 | [CatEacc/vps-ip-check](https://github.com/CatEacc/vps-ip-check) | Multi-database IP quality inspection, VPS leak audit, and Claude OTLP/Datadog telemetry check |
