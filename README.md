@@ -1,28 +1,43 @@
 # 介绍
 
-生产级 **Xray & 3x-ui** 一键部署与管理脚本，提供 **~25MB 无面板纯原生 JSON（`pure.sh`）** 与 **锁死本地 `127.0.0.1` 的 3x-ui 面板版（`setup.sh`）** 双路线。
+买完海外 VPS 后，把下面命令粘进 SSH 终端跑一遍，就能一键搭好自己的独享高速节点。
+
+提供两条路线：**无面板纯原生版（`pure.sh`，常驻 ~25MB，新手首选）** 与 **3x-ui 网页面板版（`setup.sh`，默认锁死 `127.0.0.1` 仅 SSH 隧道访问）**。
 
 ![Xray & 3x-ui 交互菜单实拍](docs/xray_menu.png)
 
-# 安装
+# 纯新手 3 步直接上网（不用懂技术）
 
-无面板纯原生 JSON（推荐，常驻 ~25MB，支持 Alpine OpenRC / LXC / NAT）：
+### 第 1 步：复制下面一条命令，粘进 SSH 终端回车
+
+绝大多数人 / 512M 以下小鸡，直接用这条（无面板纯原生，最省内存、不容易出岔子）：
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/pure.sh)
 ```
 
-3x-ui 面板版（Debian / Ubuntu，面板默认锁死 `127.0.0.1`，仅 SSH 隧道访问）：
+需要网页后台点鼠标管理多用户的，用这条（Debian / Ubuntu，3x-ui 面板版）：
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/setup.sh)
 ```
 
-AI Agent 一句话代配（支持 `Claude Code` / `Codex` / `Antigravity`）：
+如果你用 `Claude Code` / `Codex` / `Antigravity`，也可以直接让 AI 帮你配：
 
 ```bash
 npx skills add CatEacc/vps-xray-runbook
 ```
+
+### 第 2 步：全程一路按回车，不要乱填
+
+- 脚本跑起来后会出现中文菜单和几个 `[y/N]` 提问，**看不懂的选项一律直接按回车用默认值**。
+- **不要随便输 `y`**：比如“抗量子签名 `mldsa65`”或“绑定后端家宽落地”，普通直连自用直接回车跳过即可；乱开 `mldsa65` 会让链接变成十几行超长字符，乱开家宽又留空会导致节点不通。
+
+### 第 3 步：屏幕弹出 `vless://` 链接和二维码 = 已经搭好了
+
+- **弹出二维码不是报错！** 这代表你的 VPS 节点已经安装成功并正在运行。
+- 复制整条 `vless://...` 链接（或直接用手机扫码），打开 [**30 秒四端极速上手页（自动识别 Win / Mac / iPhone / Android）**](https://cateacc.github.io/start.html)，照着红框下载正版客户端（`v2rayN` / `FlClash` / `Shadowrocket`）粘贴进去就能上网。
+- **重要避坑**：**不要去百度或第三方下载站搜客户端**（容易下到缺运行库报错或夹带私货的套壳魔改包），客户端一律从上面指南里的 GitHub 官方链接下载。
 
 # 核心特点
 
