@@ -698,6 +698,46 @@ systemctl is-active x-ui chrony && ss -tlnp | grep -E '443|2053|8443'
 
 ---
 
+## 阶段八：生产实战排障与客户端防漏避坑（2026-12 沉淀）
+
+### 1. Xray v26.x 后量子握手与客户端兼容
+- **后量子密钥交换**：`Xray v26.6.27+` 与 `v26.11.9` 原生支持 `X25519MLKEM768` 后量子握手；搭配支持后量子密钥交换的 REALITY SNI 时：
+  - **Mihomo / FlClash / Clash Party**：必须在节点 `reality-opts:` 下显式添加 `support-x25519mlkem768: true`，否则握手会报 `REALITY authentication failed`（界面显示 Timeout）。
+  - **iOS Shadowrocket（小火箭）**：必须更新到 App Store 最新版，老版本会出现“测速有延迟但打不开任何网页”。
+  - **iOS Loon**：节点参数 `tls-profile=chrome` 须改为 `tls-profile=chrome147`（或直接复制脚本输出的 Loon 原生单行配置）。
+- **`xray x25519` 输出格式变更**：`Xray v26.11.9` 的公钥字段由旧版 `Public key:` 改为 `Password (PublicKey):`，编写自动化脚本提取公钥时须同时兼容两种字段名。
+- **`allowInsecure` 彻底移除**：`Xray v26.11.9+` 已删除 `allowInsecure` 字段，配置中残留该字段会导致核心直接启动失败；自签证书须改用 `pcs`（`pinnedPeerCertSha256`）或切正规 ACME 证书 / REALITY。
+
+### 2. 3x-ui 命令行维护与 SQLite WAL 铁律
+- **SQLite WAL 模式防损库**：`3x-ui` 默认开启 SQLite WAL 模式（存在 `/etc/x-ui/x-ui.db-wal` 与 `x-ui.db-shm`）。在服务运行期间直接覆盖或修改数据库文件，重启后极易被旧 WAL 覆盖或触发 `database disk image is malformed`。
+  - **正确顺序**：`systemctl stop x-ui` -> `rm -f /etc/x-ui/x-ui.db-wal /etc/x-ui/x-ui.db-shm` -> 备份并改库/恢复 -> `systemctl start x-ui` -> 用 `ss -tulnp` 验真。
+- **慎用内置流量自动重置（`reset`）**：部分版本的内置 `reset` 在清零流量时会同步顺延 `expiry_time`，对按固定周期计费的场景应使用独立定时脚本只清零 `up/down`。
+
+### 3. REALITY SNI 选站红线与流控边界
+- **严禁两类伪装域名**：
+  1. **国内有 CDN 节点的域名**（如 `dl.google.com`、`www.microsoft.com`、`www.apple.com`），国内解析直落境内 IP 极易触发特征封禁；
+  2. **套 Cloudflare CDN 的域名**，REALITY 会将探测流量转发至 `dest`，套 CF 站会导致 VPS 被全网扫成免费 CF 反代节点。
+- **推荐做法**：优先选与 VPS 同地区、满足 `TLSv1.3 + ALPN h2 + X25519 + 非 CF + 非 301/302 跳转` 的目标站，存量机器可直接跑 `bash setup.sh` 选菜单 `[8]` 纯只读测速验真。
+- **`Vision` vs `TCP Brutal`**：`xtls-rprx-vision` 是应用层防 TLS-in-TLS 探测流控，不负责提速；优质线路用原厂 `BBR + fq + Vision` 已足够，高丢包普通线路直接上同机共存的 **Hysteria 2 + 端口跳跃（`20000-50000`）**，无需折腾有内核依赖与风控风险的 TCP Brutal 模块。
+
+### 4. 客户端防漏分流与四端高频避坑
+- **Xray `IPIfNonMatch` 严禁在规则末尾写 `port: 0-65535`**：Xray 在 `IPIfNonMatch` 第一轮不解析 IP 时，若末尾存在无 `domain`/无 `ip` 的 `port: 0-65535` 会直接提前命中，导致第二轮 `geoip:cn` 对非 `geosite:cn` 国内域名彻底失效。去掉末尾 `0-65535` 后，未命中流量自然走 v2rayN 首出站 `proxy` 兜底，`geoip:cn` 才能正常工作。
+- **v2rayN / v2rayNG 规则防断连细节**：
+  - 私网直连 CIDR 须包含 `100.64.0.0/10`（CGNAT / Tailscale / 光猫）与组播段 `224.0.0.0/4`、`ff00::/8`，并将私网直连与国内公共 DNS IP（标准 `/32`、`/128` 掩码，兼容 TUN `sing-box` 转译）置于「屏蔽 QUIC (UDP 443)」之前；
+  - WebRTC STUN 拦截除 `keyword:stun.` 外，须显式保留 `full:stun1~4.l.google.com`（数字在点号前不被 `keyword:stun.` 匹配）；
+  - 将常见人机验证与支付域（`challenges.cloudflare.com`、`hcaptcha.com`、`arkoselabs.com`、`recaptcha.net`、`stripe.com`、`stripe.network`）显式划入代理组，防止验证死循环；
+  - **Mac 版 v2rayN**：全新安装默认不含 `geoip.dat`，启用自定义规则前先切 `V4-全局` 连通，在「帮助 -> 检查更新」确认 `GeoFiles` 为 `On` 并点「检查更新」拉齐文件；开 TUN 弹出的 `sudo` 密码为本机开机锁屏密码。
+- **手机端防漏最后 3 项检查**：
+  - **iOS 小火箭**：进 `设置 -> UDP` 开启 **「禁用 STUN」**（网页音视频通话受影响时按需关回）；Safari 用户关闭系统 `设置 -> Apple 账户 -> iCloud -> 专用代理`，防止流量绕开小火箭；
+  - **Android v2rayNG**：若自检提示 DNS 泄露或流量绕过代理，去手机 `系统设置 -> 网络与互联网 -> 私人 DNS` 设为 **关闭**；节点不支持 IPv6 时顺手在客户端关掉 IPv6 路由。
+- **一站式配套工具**：
+  - 四端 30 秒极速上手页：https://cateacc.github.io/start.html
+  - 100 分网页防漏在线自检：https://cateacc.github.io/check.html
+  - 家宽多库验真与四端防漏规则：[`CatEacc/vps-ip-check`](https://github.com/CatEacc/vps-ip-check)
+  - AI 多号隔离与 Docker 物理断网锁：[`CatEacc/ZeroLeak`](https://github.com/CatEacc/ZeroLeak)
+
+---
+
 ## 附录：本地 `~/.ssh/config` 安全运维模板
 
 ```ssh
