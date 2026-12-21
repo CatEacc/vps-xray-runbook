@@ -24,7 +24,7 @@ Use this skill to deploy or audit a production-grade Xray-core node on the user'
    - Check `/etc/ssh/sshd_config.d/` (especially `50-cloud-init.conf`) for cloud-provider drop-ins that silently override `PasswordAuthentication` or `Port`.
    - On Ubuntu 22.10–23.10 with systemd socket activation, check `ssh.socket` in addition to `ssh.service`.
    - Always verify the final effective config with `sshd -T | grep -E '^(port|permitrootlogin|passwordauthentication)'` and test a new SSH connection **before** closing the current session.
-   - Optional: offer `vps-linux-tuning/ssh-alert.sh` for non-blocking PAM Telegram SSH login alerts.
+   - Optional: offer `vps-linux-tuning/scripts/ssh-alert.sh` for non-blocking PAM Telegram SSH login alerts.
 
 ## Choose the Right Script
 
@@ -59,10 +59,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/setup.sh) sni
 
 # Rescue blocked IP / NAT VPS via Cloudflare Argo Tunnel
-bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/argo-rescue.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/scripts/argo-rescue.sh)
 
 # Add zero-disconnect Cloudflare WARP WireProxy unlock (127.0.0.1:40000)
-bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/warp-unlock.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/scripts/warp-unlock.sh)
 ```
 
 ## Post-Deployment Verification Checklist
@@ -76,4 +76,4 @@ Before finishing, verify on the VPS and report cleanly to the user:
    - Exported `vless://` / `hysteria2://` share link(s) and Clash/Mihomo single-line YAML.
    - Selected SNI domain and measured RTT.
    - If `setup.sh` was used: local `127.0.0.1` panel URL, SSH tunnel command, username, and password.
-   - Next step recommendation: guide the user to client rules (`https://github.com/CatEacc/vps-clash-runbook`) and IP/leak inspection (`https://github.com/CatEacc/vps-ip-check`).
+   - Next step recommendation: guide the user to the 30-second client quickstart (`https://cateacc.github.io/start.html`), client rules (`https://github.com/CatEacc/vps-clash-runbook`), and IP/leak inspection (`https://github.com/CatEacc/vps-ip-check`).
