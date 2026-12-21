@@ -18,6 +18,12 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/setup.sh)
 ```
 
+AI Agent 一句话代配（支持 `Claude Code` / `Codex` / `Antigravity`）：
+
+```bash
+npx skills add CatEacc/vps-xray-runbook
+```
+
 # 核心特点
 
 - **双路线全覆盖**：25MB 纯 JSON 无面板版与 3x-ui 可视化面板版按需二选一，100% 明文 Shell + Python 可审计。
@@ -29,9 +35,9 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 # 文档与运维手册
 
-- **底层手动运维手册**：[docs/MANUAL_RUNBOOK.md](docs/MANUAL_RUNBOOK.md)（架构原理、手动搭建、SQLite WAL / 后量子 / 四端防漏排障）
-- **5 分钟纯小白图文教程**：[docs/BEGINNER_GUIDE.md](docs/BEGINNER_GUIDE.md) · [GitHub Wiki 保姆教程与 CF 排障](https://github.com/CatEacc/vps-xray-runbook/wiki)
-- **30 秒四端极速上手页**：https://cateacc.github.io/start.html（自动识别 Win / Mac / iPhone / Android）
+- **5 分钟纯小白图文教程**：[GitHub Wiki 逐屏保姆教程与 CF 排障](https://github.com/CatEacc/vps-xray-runbook/wiki)
+- **底层手动运维手册**：[完整架构原理与生产排障手册](docs/MANUAL_RUNBOOK.md)（SQLite WAL / 后量子 / 四端防漏排障）
+- **30 秒四端极速上手页**：[自动识别 Win / Mac / iPhone / Android 照红框点](https://cateacc.github.io/start.html)
 - **在线工具与实时看板**：[100 分网络防泄漏在线自检](https://cateacc.github.io/check.html) · [48 站非 CF 优选 SNI 看板](SNI_STATUS.md) · [开源总门户](https://cateacc.github.io/)
 - **多语言文档**：[English](docs/README_EN.md) · [Русский](docs/README_RU.md)
 - **原生双 ISP 家宽**：美国 ATT / Verizon / 台湾 HiNet 合租或独享按需定制，私信看实测与报价 https://t.me/yuanshenSHBot
