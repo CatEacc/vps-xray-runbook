@@ -95,6 +95,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 ### 2.1 下载正版客户端并导入节点
 
+> **嫌长文麻烦？** 可直接打开自动识别设备的 [30 秒极速上手指南](https://cateacc.github.io/start.html)（含四端红框指引、一键复制防漏规则与 iOS/Android 避坑）。
+
 拿出手机或电脑装好对应客户端（**请只从下面官方地址下载，切勿百度搜索防下到盗版木马**），扫描二维码或复制 `vless://` / `hysteria2://` 链接导入：
   - **Windows（推荐 v2rayN）**：
     1. 下载：[v2rayN 官方 Releases](https://github.com/2dust/v2rayN/releases) -> 展开底部的 **Assets**，选 **`v2rayN-windows-64.zip`**（约 161 MB，自带运行环境；Mac M 系列芯片选 `v2rayN-macos-arm64.dmg`）下载并**完整解压** -> 双击 `v2rayN.exe`。
