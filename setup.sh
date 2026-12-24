@@ -2319,26 +2319,32 @@ if inbound_tag_for_relay:
         if res_proto in ('socks', 'http'):
             srv_obj = {"address": res_ip, "port": int(res_port)}
             if res_user:
-                srv_obj["users"] = [{"user": res_user, "pass": res_ss_pass}]
+                srv_obj["user"] = res_user
+                srv_obj["pass"] = res_ss_pass
             outbounds.append({
                 "tag": cand_relay_tag,
                 "protocol": res_proto,
-                "settings": {"servers": [srv_obj]}
+                "settings": srv_obj
             })
         else:
             outbounds.append({
                 "tag": cand_relay_tag,
                 "protocol": "shadowsocks",
                 "settings": {
-                    "servers": [{
-                        "address": res_ip,
-                        "port": int(res_port),
-                        "method": "2022-blake3-aes-256-gcm",
-                        "password": res_ss_pass
-                    }]
+                    "address": res_ip,
+                    "port": int(res_port),
+                    "method": "2022-blake3-aes-256-gcm",
+                    "password": res_ss_pass
                 }
             })
         relay_tag = cand_relay_tag
+for _ob in outbounds:
+    if _ob.get("protocol") in ("shadowsocks", "socks", "http") and isinstance(_ob.get("settings"), dict) and "servers" in _ob["settings"]:
+        _sv = (_ob["settings"].get("servers") or [{}])[0]
+        _flat = {k: v for k, v in _sv.items() if k != "users"}
+        if isinstance(_sv.get("users"), list) and _sv["users"]:
+            _flat.update(_sv["users"][0])
+        _ob["settings"] = _flat
 cfg['outbounds'] = outbounds
 valid_out_tags = {ob.get('tag') for ob in outbounds if ob.get('tag')}
 

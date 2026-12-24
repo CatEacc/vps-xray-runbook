@@ -1988,12 +1988,13 @@ if relay_valid:
     if res_proto in ("socks", "http"):
         srv = {"address": res_ip, "port": int(res_port)}
         if res_user:
-            srv["users"] = [{"user": res_user, "pass": res_pass}]
-        outbounds.append({"tag": ob_tag, "protocol": res_proto, "settings": {"servers": [srv]}})
+            srv["user"] = res_user
+            srv["pass"] = res_pass
+        outbounds.append({"tag": ob_tag, "protocol": res_proto, "settings": srv})
     else:
         outbounds.append({
             "tag": ob_tag, "protocol": "shadowsocks",
-            "settings": {"servers": [{"address": res_ip, "port": int(res_port), "method": "2022-blake3-aes-256-gcm", "password": res_pass}]},
+            "settings": {"address": res_ip, "port": int(res_port), "method": "2022-blake3-aes-256-gcm", "password": res_pass},
         })
     if reused_inb is not None and new_client_emails:
         custom_rules.insert(0, {"type": "field", "user": new_client_emails, "outboundTag": ob_tag})
@@ -2006,6 +2007,14 @@ elif reused_inb is not None and new_client_emails:
     )
     if has_inb_relay:
         custom_rules.insert(0, {"type": "field", "user": new_client_emails, "outboundTag": "direct"})
+
+for _ob in outbounds:
+    if _ob.get("protocol") in ("shadowsocks", "socks", "http") and isinstance(_ob.get("settings"), dict) and "servers" in _ob["settings"]:
+        _sv = (_ob["settings"].get("servers") or [{}])[0]
+        _flat = {k: v for k, v in _sv.items() if k != "users"}
+        if isinstance(_sv.get("users"), list) and _sv["users"]:
+            _flat.update(_sv["users"][0])
+        _ob["settings"] = _flat
 
 valid_ob_tags = {x.get("tag") for x in outbounds if x.get("tag")}
 custom_rules = [r for r in custom_rules if not (str(r.get("outboundTag", "")).startswith("out-res-") and r.get("outboundTag") not in valid_ob_tags)]
