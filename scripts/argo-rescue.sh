@@ -192,6 +192,10 @@ show_status() {
 uninstall_argo() {
     require_root
     systemctl disable --now cateacc-argo.service 2>/dev/null || true
+    if systemctl is-active --quiet cateacc-argo.service 2>/dev/null; then
+        printf "  ${RED}[错误]${R} cateacc-argo.service 未能停止，已保留配置文件以便排查。\n" >&2
+        exit 1
+    fi
     rm -f "$SERVICE_FILE" "$LOG_FILE"
     rm -rf "$ARGO_DIR"
     systemctl daemon-reload 2>/dev/null || true

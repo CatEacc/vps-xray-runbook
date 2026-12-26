@@ -136,7 +136,8 @@ RestartSec=3
 WantedBy=multi-user.target
 EOF
     systemctl daemon-reload
-    systemctl enable --now cateacc-warp.service
+    systemctl enable cateacc-warp.service >/dev/null 2>&1 || true
+    systemctl restart cateacc-warp.service
     sleep 2
 
     show_status
@@ -156,13 +157,19 @@ EOF
 }
 
 show_status() {
+    local actual_port="$SOCKS_PORT"
+    if [ -f "${WARP_DIR}/wireproxy.conf" ]; then
+        local parsed_p
+        parsed_p=$(awk -F: '/BindAddress/{gsub(/[^0-9]/, "", $NF); print $NF; exit}' "${WARP_DIR}/wireproxy.conf" 2>/dev/null || true)
+        [ -n "$parsed_p" ] && actual_port="$parsed_p"
+    fi
     echo ""
     printf "  ${CYAN}CatEacc${R} ${DIM}· Cloudflare WARP WireProxy SOCKS5 状态${R}\n"
     echo "=================================================================="
     if systemctl is-active --quiet cateacc-warp.service 2>/dev/null; then
-        printf "  服务状态 : ${GREEN}运行中 (127.0.0.1:%s)${R}\n" "$SOCKS_PORT"
+        printf "  服务状态 : ${GREEN}运行中 (127.0.0.1:%s)${R}\n" "$actual_port"
         local trace warp_st warp_ip
-        trace=$(curl -fsSm 8 -x "socks5h://127.0.0.1:${SOCKS_PORT}" https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null || true)
+        trace=$(curl -fsSm 8 -x "socks5h://127.0.0.1:${actual_port}" https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null || true)
         warp_st=$(printf '%s\n' "$trace" | awk -F= '$1=="warp"{print $2}')
         warp_ip=$(printf '%s\n' "$trace" | awk -F= '$1=="ip"{print $2}')
         if [ "$warp_st" = "on" ] || [ "$warp_st" = "plus" ]; then
@@ -179,6 +186,10 @@ show_status() {
 uninstall_warp() {
     require_root
     systemctl disable --now cateacc-warp.service 2>/dev/null || true
+    if systemctl is-active --quiet cateacc-warp.service 2>/dev/null; then
+        printf "  ${RED}[错误]${R} cateacc-warp.service 未能停止，已保留配置文件以便排查。\n" >&2
+        exit 1
+    fi
     rm -f "$SERVICE_FILE"
     rm -rf "$WARP_DIR"
     systemctl daemon-reload 2>/dev/null || true
