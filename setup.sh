@@ -2526,9 +2526,6 @@ elif [ "$MODE" = "1" ] && [ "$REALITY_SUBMODE" = "3" ]; then
     systemctl disable --now "res-guard-${LISTEN_PORT}.service" >/dev/null 2>&1 || true
     nft delete table inet "res_guard_${LISTEN_PORT}" >/dev/null 2>&1 || true
     rm -f "/etc/nftables.d/res-guard-${LISTEN_PORT}.nft" "/etc/systemd/system/res-guard-${LISTEN_PORT}.service"
-fi
-    nft delete table inet res_guard >/dev/null 2>&1 || true
-    rm -f /etc/nftables.d/res-guard.nft /etc/systemd/system/res-guard.service
     systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
