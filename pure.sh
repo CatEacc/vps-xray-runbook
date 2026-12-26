@@ -149,7 +149,6 @@ check_exit_input() {
 }
 
 validate_port() {
-    check_exit_input "$1"
     local p="$1" def="$2"
     if [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -ge 1 ] && [ "$p" -le 65535 ]; then
         echo "$p"
@@ -157,6 +156,18 @@ validate_port() {
         printf "  ${ORANGE}-> [提示] 端口 '%s' 非法，已自动使用默认端口 %s${R}\n" "$p" "$def" >&2
         echo "$def"
     fi
+}
+
+get_ssh_ports() {
+    local ports=""
+    if command -v sshd >/dev/null 2>&1; then
+        ports=$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}')
+    fi
+    if [ -z "$ports" ] && [ -f /etc/ssh/sshd_config ]; then
+        ports=$(awk '/^[[:space:]]*Port[[:space:]]+[0-9]+/{print $2}' /etc/ssh/sshd_config 2>/dev/null)
+    fi
+    [ -z "$ports" ] && ports="22"
+    printf "%s\n" "$ports" | sort -u
 }
 
 clean_domain() {
@@ -205,11 +216,11 @@ if [ -z "$MODE" ]; then
     MODE="${MODE:-1}"
 fi
 
-LISTEN_PORT=""
-SUBMODE="1"          # 1=XHTTP+REALITY, 2=raw+Vision+REALITY, 3=家宽SS-2022落地, 4=VLESS Encryption(后量子零TLS)
-REALITY_SNI="addons.mozilla.org"
+LISTEN_PORT="${LISTEN_PORT:-}"
+SUBMODE="${SUBMODE:-}"          # 1=XHTTP+REALITY, 2=raw+Vision+REALITY, 3=家宽SS-2022落地, 4=VLESS Encryption(后量子零TLS)
+REALITY_SNI="${REALITY_SNI:-addons.mozilla.org}"
 REALITY_SELF_STEAL="0"
-ENABLE_MLDSA65="n"
+ENABLE_MLDSA65="${ENABLE_MLDSA65:-n}"
 
 setup_reality_self_steal_caddy() {
     local domain="$1"
@@ -319,8 +330,8 @@ EOF
     fi
     printf "  ${GREEN}[OK] Caddy 本机伪装站与 TLS 1.3 证书就绪 (https://%s -> 127.0.0.1:%s，已封锁外网直连 %s)${R}\n" "$domain" "$backend_port" "$backend_port"
 }
-ENABLE_ANTISTEAL="n"
-VLESS_ENC_AUTH="x25519"
+ENABLE_ANTISTEAL="${ENABLE_ANTISTEAL:-n}"
+VLESS_ENC_AUTH="${VLESS_ENC_AUTH:-x25519}"
 CF_DOMAIN="cf.example.com"
 CF_OPT_HOST="www.visa.com.hk"
 CF_ORIGIN_GUARD="${CF_ORIGIN_GUARD:-n}"
@@ -839,6 +850,7 @@ case "$MODE" in
             prompt_relay_ss
         else
             read -rp "请输入 REALITY 监听端口 (回车默认 443，可自定义如 8443): " LISTEN_PORT
+            check_exit_input "$LISTEN_PORT"
             LISTEN_PORT=$(validate_port "${LISTEN_PORT:-443}" 443)
             printf "\n  ${CYAN}─── 请选择 REALITY 目标域名 (SNI) ───${R}\n"
             printf "  ${GREEN}[1]${R} ${WHITE}按机房地区自动测速优选${R} ${ORANGE}★ 推荐：本土 5 站 + 全球兜底池 + 实时四重复检${R}\n"
@@ -867,7 +879,7 @@ case "$MODE" in
                     fi
                     ;;
                 2) REALITY_SNI="addons.mozilla.org" ;;
-                3) REALITY_SNI="www.openssl.org" ;;
+                3) REALITY_SNI="www.gentoo.org" ;;
                 4)
                     read -rp "请输入自定义 REALITY 域名: " SNI_CUSTOM
                     REALITY_SNI=$(clean_domain "${SNI_CUSTOM:-addons.mozilla.org}")
@@ -1407,6 +1419,10 @@ EOF
 fi
 
 if [ "$MODE" = "2" ] && [[ "${CF_ORIGIN_GUARD:-n}" =~ ^[Yy]$ ]] && command -v nft >/dev/null 2>&1; then
+    if get_ssh_ports | grep -qx "$LISTEN_PORT"; then
+        echo "  [错误] Cloudflare 回源端口 ${LISTEN_PORT} 与当前 SSH 管理端口冲突，已中止加载白名单以防 SSH 失联！请更换回源端口。" >&2
+        exit 1
+    fi
     _cf_v4=$(curl -fsSm 8 https://www.cloudflare.com/ips-v4 2>/dev/null | grep -E '^[0-9./]+$' || true)
     _cf_v6=$(curl -fsSm 8 https://www.cloudflare.com/ips-v6 2>/dev/null | grep -E '^[0-9a-fA-F:/]+$' || true)
     _cf_v4_cnt=$(printf '%s\n' "$_cf_v4" | grep -c '/' || true)
@@ -1704,6 +1720,15 @@ if existing_same_port and mode in ("1", "2") and not (mode == "1" and submode ==
     want_vlessenc = (mode == "1" and submode == "4")
     if cand.get("protocol") == "vless" and st_ex.get("security") == want_sec and ex_net == want_net and ex_is_vlessenc == want_vlessenc:
         reused_inb = cand
+
+if existing_same_port and reused_inb is None:
+    if mode == "1" and submode == "3":
+        if existing_same_port[0].get("protocol") != "shadowsocks":
+            print(f"[ERROR] 端口 {port} 已被非 SS-2022 入站 ({existing_same_port[0].get('protocol')}) 占用，已中止以防误删老客户！请更换端口。", file=sys.stderr)
+            sys.exit(1)
+    else:
+        print(f"[ERROR] 端口 {port} 已被不兼容的现有入站占用，已中止以防误删老客户！请更换端口或先手动清理原配置。", file=sys.stderr)
+        sys.exit(1)
 
 removed_tags = set()
 if reused_inb is None:
