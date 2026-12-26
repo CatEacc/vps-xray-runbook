@@ -137,7 +137,6 @@ check_exit_input() {
 }
 
 validate_port() {
-    check_exit_input "$1"
     local p="$1" def="$2"
     if [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -ge 1 ] && [ "$p" -le 65535 ]; then
         echo "$p"
@@ -145,6 +144,18 @@ validate_port() {
         printf "  ${ORANGE}-> [提示] 端口 '%s' 非法，已自动使用默认端口 %s${R}\n" "$p" "$def" >&2
         echo "$def"
     fi
+}
+
+get_ssh_ports() {
+    local ports=""
+    if command -v sshd >/dev/null 2>&1; then
+        ports=$(sshd -T 2>/dev/null | awk '$1=="port"{print $2}')
+    fi
+    if [ -z "$ports" ] && [ -f /etc/ssh/sshd_config ]; then
+        ports=$(awk '/^[[:space:]]*Port[[:space:]]+[0-9]+/{print $2}' /etc/ssh/sshd_config 2>/dev/null)
+    fi
+    [ -z "$ports" ] && ports="22"
+    printf "%s\n" "$ports" | sort -u
 }
 
 clean_domain() {
@@ -832,10 +843,12 @@ case "$MODE" in
         if [ "$REALITY_SUBMODE" = "3" ]; then
             DEF_PORT=$((20000 + RANDOM % 30000))
             read -rp "$(printf "  ${YELLOW}请输入家宽落地 SS-2022 监听端口 (回车默认随机高位端口 ${CYAN}${DEF_PORT}${YELLOW}): ${R}")" LISTEN_PORT
+            check_exit_input "$LISTEN_PORT"
             LISTEN_PORT=$(validate_port "${LISTEN_PORT:-$DEF_PORT}" "$DEF_PORT")
             read -rp "$(printf "  ${YELLOW}请输入允许连入的前置优化机 IP（留空则不设白名单，多个用逗号分隔）: ${R}")" RES_WHITELIST_IP
         else
             read -rp "$(printf "  ${YELLOW}请输入 REALITY 监听端口 (回车默认 443，也可手动输入如 8443): ${R}")" LISTEN_PORT
+            check_exit_input "$LISTEN_PORT"
             LISTEN_PORT=$(validate_port "${LISTEN_PORT:-443}" 443)
             printf "\n  ${CYAN}─── 请选择 REALITY 回落目标域名 (SNI) ───${R}\n"
             printf "  ${GREEN}[1]${R} ${WHITE}按机房地区自动测速优选${R} ${ORANGE}★ 推荐：本土 5 站 + 全球兜底池 + 选后自动实时复检${R}\n"
@@ -863,7 +876,7 @@ case "$MODE" in
                     fi
                     ;;
                 2) REALITY_SNI="addons.mozilla.org" ;;
-                3) REALITY_SNI="www.openssl.org" ;;
+                3) REALITY_SNI="www.gentoo.org" ;;
                 4)
                     read -rp "$(printf "  ${YELLOW}-> 请输入自定义目标域名 (如 www.example.com): ${R}")" SNI_CUSTOM
                     REALITY_SNI=$(clean_domain "${SNI_CUSTOM:-addons.mozilla.org}")
@@ -902,6 +915,7 @@ case "$MODE" in
         ;;
     2)
         read -rp "$(printf "  ${YELLOW}请输入 Cloudflare 回源端口 (回车默认 2053，支持 443/2053/2083/2087/2096/8443): ${R}")" LISTEN_PORT
+        check_exit_input "$LISTEN_PORT"
         LISTEN_PORT=$(validate_port "${LISTEN_PORT:-2053}" 2053)
         case "$LISTEN_PORT" in
             443|2053|2083|2087|2096|8443) ;;
@@ -986,6 +1000,10 @@ case "$MODE" in
         ;;
     5|rollback)
         BACKUP_DIR="/var/backups/vps-xray-tuning"
+        if [ ! -f "${BACKUP_DIR}/snapshot.done" ]; then
+            echo "  [错误] 未检测到本脚本创建的调优快照 (${BACKUP_DIR}/snapshot.done)，已中止回滚以防误删系统原有配置。"
+            exit 1
+        fi
         echo ""
         printf "  ${YELLOW}即将撤销本脚本写入的底层内核/日志/Fail2ban/Swap 调优（不影响 3x-ui/Xray/Hy2 节点）。${R}\n"
         read -rp "确认执行一键回滚还原？[y/N]: " DO_RB
@@ -1559,11 +1577,14 @@ EOF
         SMTP_GUARD_OK=0
         echo "  [警告] nftables 加载 smtp-guard 失败，尝试回退 iptables 封禁出站 TCP 25..." >&2
         if command -v iptables >/dev/null 2>&1; then
-            iptables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || iptables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
+            if (iptables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || iptables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null); then
+                SMTP_GUARD_OK=2
+            fi
             ip6tables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
         fi
     fi
-    cat << 'EOF' > /etc/systemd/system/smtp-guard.service
+    if [ "${SMTP_GUARD_OK:-0}" = "1" ]; then
+        cat << 'EOF' > /etc/systemd/system/smtp-guard.service
 [Unit]
 Description=Block Outbound TCP 25 (SMTP Anti-Spam)
 After=network-online.target
@@ -1578,10 +1599,15 @@ ExecStop=/usr/sbin/nft delete table inet smtp_guard
 [Install]
 WantedBy=multi-user.target
 EOF
-    systemctl daemon-reload && systemctl enable --now smtp-guard.service >/dev/null 2>&1 || true
+        systemctl daemon-reload && systemctl enable --now smtp-guard.service >/dev/null 2>&1 || true
+    fi
 fi
 
 if [ "$MODE" = "2" ] && [[ "${CF_ORIGIN_GUARD:-n}" =~ ^[Yy]$ ]] && command -v nft >/dev/null 2>&1; then
+    if get_ssh_ports | grep -qx "$LISTEN_PORT"; then
+        echo "  [错误] Cloudflare 回源端口 ${LISTEN_PORT} 与当前 SSH 管理端口冲突，已中止加载白名单以防 SSH 失联！请更换回源端口。" >&2
+        exit 1
+    fi
     _cf_v4=$(curl -fsSm 8 https://www.cloudflare.com/ips-v4 2>/dev/null | grep -E '^[0-9./]+$' || true)
     _cf_v6=$(curl -fsSm 8 https://www.cloudflare.com/ips-v6 2>/dev/null | grep -E '^[0-9a-fA-F:/]+$' || true)
     _cf_v4_cnt=$(printf '%s\n' "$_cf_v4" | grep -c '/' || true)
@@ -1766,7 +1792,13 @@ if [ "$MODE" = "4" ]; then
     echo "  【方案 4】纯系统底层内核调优已全部完成！"
     echo "  拥塞控制   : $(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo N/A)"
     echo "  MPTCP      : $(sysctl -n net.mptcp.enabled 2>/dev/null || echo 0)"
-    echo "  出站 TCP 25: 已通过 smtp-guard.service 默认封禁"
+    if [ "${SMTP_GUARD_OK:-0}" = "1" ]; then
+        echo "  出站 TCP 25: 已通过 smtp-guard.service (nftables) 默认封禁"
+    elif [ "${SMTP_GUARD_OK:-0}" = "2" ]; then
+        echo "  出站 TCP 25: 已通过 iptables 临时封禁（nftables 不可用，重启后需手动持久化）"
+    else
+        echo "  出站 TCP 25: [警告] 防火墙加载失败，未能封禁出站 TCP 25（请检查内核模块或权限）"
+    fi
     echo "=================================================================="
     exit 0
 fi
@@ -2285,7 +2317,8 @@ elif mode == '3':
     if enable_relay and res_ip and res_port and (res_proto in ('socks', 'http') or res_ss_pass):
         settings_obj = {"auth": "noauth", "udp": True, "ip": "127.0.0.1"}
         stream_obj = {"network": "tcp", "security": "none"}
-        upsert_or_reuse_inbound("Hy2-SOCKS5-Bridge", "127.0.0.1", 10855, "socks", settings_obj, stream_obj, inbound_tag_for_relay)
+        row_hy2_socks, _ = upsert_or_reuse_inbound("Hy2-SOCKS5-Bridge", "127.0.0.1", 10855, "socks", settings_obj, stream_obj, inbound_tag_for_relay)
+        inbound_tag_for_relay = row_hy2_socks[5] or inbound_tag_for_relay
     else:
         c.execute("DELETE FROM inbounds WHERE tag='socks-in-10855'")
 
@@ -2304,16 +2337,18 @@ for inb_id, sniff_raw, stream_raw in c.execute("SELECT id, sniffing, stream_sett
     c.execute("UPDATE inbounds SET sniffing=?, stream_settings=? WHERE id=?", (json.dumps(sn), json.dumps(st, indent=2), inb_id))
 
 # 处理按入站/按用户隔离的家宽/住宅代理中转出站，支持 SS-2022 / SOCKS5 / HTTP
+relay_reused_port = bool(globals().get('relay_reused_port', False))
+relay_new_emails = list(globals().get('relay_new_emails', []))
 relay_tag = None
 relay_per_user = False
 relay_valid = enable_relay and res_ip and res_port and (res_proto in ('socks', 'http') or res_ss_pass)
 if inbound_tag_for_relay:
-    if relay_valid and locals().get('relay_reused_port') and locals().get('relay_new_emails'):
+    if relay_valid and relay_reused_port and relay_new_emails:
         cand_relay_tag = f"out-res-u-{port}-{secrets.token_hex(2)}"
         relay_per_user = True
     else:
         cand_relay_tag = f"out-res-{inbound_tag_for_relay}"
-        if not locals().get('relay_reused_port'):
+        if not relay_reused_port:
             outbounds = [ob for ob in outbounds if ob.get('tag') != cand_relay_tag]
     if relay_valid:
         if res_proto in ('socks', 'http'):
@@ -2356,22 +2391,22 @@ custom_rules = [
     and not (r.get('outboundTag') == 'blocked' and r.get('protocol') == ['bittorrent'] and not r.get('ip') and not r.get('domain') and not r.get('port'))
     and not (r.get('outboundTag') == 'blocked' and str(r.get('port', '')) == '25' and not r.get('ip') and not r.get('domain') and not r.get('protocol'))
     and not (r.get('outboundTag') == 'direct' and r.get('domain') in (['geosite:google'], ['domain:dl.google.com', 'domain:gvt1.com', 'domain:gvt2.com']) and not r.get('ip') and not r.get('inboundTag') and not r.get('user'))
-    and not ((not locals().get('relay_reused_port')) and inbound_tag_for_relay and r.get('inboundTag') == [inbound_tag_for_relay] and str(r.get('outboundTag', '')).startswith('out-res'))
+    and not ((not relay_reused_port) and inbound_tag_for_relay and r.get('inboundTag') == [inbound_tag_for_relay] and str(r.get('outboundTag', '')).startswith('out-res'))
     and not (str(r.get('outboundTag', '')).startswith('out-res') and r.get('outboundTag') not in valid_out_tags)
 ]
 if relay_tag and inbound_tag_for_relay:
-    if relay_per_user and locals().get('relay_new_emails'):
-        custom_rules.insert(0, {'type': 'field', 'user': locals()['relay_new_emails'], 'outboundTag': relay_tag})
+    if relay_per_user and relay_new_emails:
+        custom_rules.insert(0, {'type': 'field', 'user': relay_new_emails, 'outboundTag': relay_tag})
     else:
         custom_rules.append({'type': 'field', 'inboundTag': [inbound_tag_for_relay], 'outboundTag': relay_tag})
-elif (not relay_tag) and inbound_tag_for_relay and locals().get('relay_reused_port') and locals().get('relay_new_emails'):
+elif (not relay_tag) and inbound_tag_for_relay and relay_reused_port and relay_new_emails:
     # 复用已绑整端口落地的端口时，若本次新客户明确选直连，前置按用户直连规则防止被静默劫持进老落地
     has_inb_relay = any(
         r.get('inboundTag') == [inbound_tag_for_relay] and str(r.get('outboundTag', '')).startswith('out-res')
         for r in custom_rules
     )
     if has_inb_relay:
-        custom_rules.insert(0, {'type': 'field', 'user': locals()['relay_new_emails'], 'outboundTag': 'direct'})
+        custom_rules.insert(0, {'type': 'field', 'user': relay_new_emails, 'outboundTag': 'direct'})
 
 has_relay_rule = any(str(r.get('outboundTag', '')).startswith('out-res') for r in custom_rules)
 base_rules = [
@@ -2534,9 +2569,9 @@ if [ "$MODE" = "3" ]; then
       mode: 4"
     fi
 
-    HY2_LINKS_FILE="/tmp/hy2_links.txt"
-    HY2_CLASH_FILE="/tmp/hy2_clash.txt"
-    rm -f "$HY2_LINKS_FILE" "$HY2_CLASH_FILE"
+    HY2_LINKS_FILE="${SCRIPT_TMPDIR}/hy2_links.txt"
+    HY2_CLASH_FILE="${SCRIPT_TMPDIR}/hy2_clash.txt"
+    (umask 077; : > "$HY2_LINKS_FILE"; : > "$HY2_CLASH_FILE")
     URI_HOST="$SERVER_IP"
     [[ "$URI_HOST" == *:* && "$URI_HOST" != \[* ]] && URI_HOST="[${URI_HOST}]"
     HY2_PRE="${NODE_PREFIX:-Hy2-PortHopping}"
@@ -2794,7 +2829,7 @@ if [ "$MODE" = "2" ]; then
     printf "     ${WHITE}仅把「地址(Address)」改为 CF 优选域名（如 www.visa.com.hk）或优选 IP${R}，\n"
     printf "     ${WHITE}Host 与 SNI 保持 %s 不变${R}；测试前请${ORANGE}先关掉客户端总开关并用 4G/5G 测速${R}！\n" "${CF_DOMAIN}"
 fi
-if [ -f /tmp/hy2_links.txt ] && [ "${CLIENT_COUNT:-1}" -gt 1 ]; then
+if [ -n "${HY2_LINKS_FILE:-}" ] && [ -s "$HY2_LINKS_FILE" ] && [ "${CLIENT_COUNT:-1}" -gt 1 ]; then
     printf "${DIM}------------------------------------------------------------------${R}\n"
     printf "  ${PINK}【本次批量生成 %s 个 Hysteria 2 客户链接】：${R}\n" "${CLIENT_COUNT}"
     IDX_H=0
@@ -2802,10 +2837,10 @@ if [ -f /tmp/hy2_links.txt ] && [ "${CLIENT_COUNT:-1}" -gt 1 ]; then
         [ -z "$_hu" ] && continue
         IDX_H=$((IDX_H + 1))
         printf "  ${CYAN}[%d] %s${R}\n  ${WHITE}%s${R}\n" "$IDX_H" "$_hl" "$_hu"
-    done < /tmp/hy2_links.txt
-    rm -f /tmp/hy2_links.txt
+    done < "$HY2_LINKS_FILE"
+    rm -f "$HY2_LINKS_FILE"
 elif [ -n "$HY2_LINK" ]; then
-    rm -f /tmp/hy2_links.txt
+    [ -n "${HY2_LINKS_FILE:-}" ] && rm -f "$HY2_LINKS_FILE"
     printf "${DIM}------------------------------------------------------------------${R}\n"
     printf "  ${PINK}【Hysteria 2 导入链接】：${R}\n"
     printf "  ${WHITE}%s${R}\n" "${HY2_LINK}"
@@ -2814,13 +2849,13 @@ elif [ -n "$HY2_LINK" ]; then
         qrencode -t ANSIUTF8 -m 1 "$HY2_LINK" || true
     fi
 fi
-if [ -f /tmp/hy2_clash.txt ]; then
+if [ -n "${HY2_CLASH_FILE:-}" ] && [ -s "$HY2_CLASH_FILE" ]; then
     printf "\n  ${CYAN}【Clash / Mihomo 节点配置（直接复制贴入 proxies，可搭配 vps-clash-runbook 零泄露分流）】：${R}\n"
     while IFS= read -r _hcy; do
         [ -z "$_hcy" ] && continue
         printf "  ${WHITE}%s${R}\n" "$_hcy"
-    done < /tmp/hy2_clash.txt
-    rm -f /tmp/hy2_clash.txt
+    done < "$HY2_CLASH_FILE"
+    rm -f "$HY2_CLASH_FILE"
 fi
 echo -e "${CYAN}══════════════════════════════════════════════════════════════════"
 echo -e "  本脚本由 猫e/acc (CatEacc) 维护提供"
