@@ -138,8 +138,8 @@ check_exit_input() {
 
 validate_port() {
     local p="$1" def="$2"
-    if [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -ge 1 ] && [ "$p" -le 65535 ]; then
-        echo "$p"
+    if [[ "$p" =~ ^[0-9]+$ ]] && [ "$((10#$p))" -ge 1 ] && [ "$((10#$p))" -le 65535 ]; then
+        echo "$((10#$p))"
     else
         printf "  ${ORANGE}-> [提示] 端口 '%s' 非法，已自动使用默认端口 %s${R}\n" "$p" "$def" >&2
         echo "$def"
@@ -278,15 +278,16 @@ ${domain}:${backend_port} {
 EOF
     caddy fmt --overwrite "$caddyfile" >/dev/null 2>&1 || true
     systemctl enable caddy >/dev/null 2>&1 || true
-    systemctl restart caddy
     local ok=0
-    for _ in $(seq 1 15); do
-        if curl -fsSI --max-time 4 --resolve "${domain}:${backend_port}:127.0.0.1" "https://${domain}:${backend_port}" 2>/dev/null | grep -qiE '^HTTP/(2|1\.1) 200'; then
-            ok=1
-            break
-        fi
-        sleep 3
-    done
+    if systemctl restart caddy; then
+        for _ in $(seq 1 15); do
+            if curl -fsSI --max-time 4 --resolve "${domain}:${backend_port}:127.0.0.1" "https://${domain}:${backend_port}" 2>/dev/null | grep -qiE '^HTTP/(2|1\.1) 200'; then
+                ok=1
+                break
+            fi
+            sleep 3
+        done
+    fi
     if [ "$ok" -ne 1 ]; then
         printf "  ${RED}[错误] Caddy 自动签发 %s 的 TLS 1.3 证书失败！请检查 80 端口是否放行及域名是否关闭 CF 小黄云。${R}\n" "$domain"
         journalctl -u caddy -n 20 --no-pager 2>/dev/null || true
@@ -1657,11 +1658,18 @@ EOF
             systemctl daemon-reload && systemctl enable --now "${CF_SVC}" >/dev/null 2>&1 || true
             printf "  ${GREEN}-> [防扫已生效]${R} 回源端口 ${WHITE}%s${R} 已通过 nftables 独立表锁定仅放行 Cloudflare 官方 IP 段 (%s)。\n" "$LISTEN_PORT" "$CF_SVC"
         else
-            printf "  ${ORANGE}-> [警告] nftables 加载 cf-origin-guard 失败，已跳过回源白名单锁定。${R}\n" >&2
+            printf "  ${RED}-> [错误] nftables 加载 cf-origin-guard 失败，已中止以防无白名单暴露回源端口！${R}\n" >&2
+            exit 1
         fi
     else
-        printf "  ${ORANGE}-> [警告] 拉取 Cloudflare 官方 IP 段失败，已跳过回源白名单锁定以防误封。${R}\n" >&2
+        printf "  ${RED}-> [错误] 拉取 Cloudflare 官方 IP 段失败，已中止以防误封或无白名单暴露！${R}\n" >&2
+        exit 1
     fi
+elif [ "$MODE" = "2" ]; then
+    systemctl disable --now "cf-origin-guard-${LISTEN_PORT}.service" >/dev/null 2>&1 || true
+    nft delete table inet "cf_origin_guard_${LISTEN_PORT}" >/dev/null 2>&1 || true
+    rm -f "/etc/nftables.d/cf-origin-guard-${LISTEN_PORT}.nft" "/etc/systemd/system/cf-origin-guard-${LISTEN_PORT}.service"
+    systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
 cat << 'EOF' > /etc/systemd/journald.conf
@@ -2452,6 +2460,14 @@ chmod 600 /etc/x-ui/x-ui.db 2>/dev/null || true
 
 # 若为家宽落地机且填写了前置白名单 IP，经 Python ipaddress 强校验后自动部署 nftables 保护端口
 if [ "$MODE" = "1" ] && [ "$REALITY_SUBMODE" = "3" ] && [ -n "$RES_WHITELIST_IP" ]; then
+    if get_ssh_ports | grep -qx "$LISTEN_PORT"; then
+        echo "  [错误] 家宽监听端口 ${LISTEN_PORT} 与当前 SSH 管理端口冲突，已中止加载白名单以防 SSH 失联！请更换端口。" >&2
+        exit 1
+    fi
+    if ! command -v nft >/dev/null 2>&1; then
+        echo "  [错误] 已填写家宽白名单但系统未安装 nftables，已中止以防无白名单暴露端口！" >&2
+        exit 1
+    fi
     mkdir -p /etc/nftables.d
     if LISTEN_PORT="$LISTEN_PORT" RES_WHITELIST_IP="$RES_WHITELIST_IP" python3 - << 'NFTPY'
 import os, re, ipaddress
@@ -2516,10 +2532,12 @@ EOF
             systemctl daemon-reload && systemctl enable --now "${RES_SVC}" >/dev/null 2>&1 || true
             echo "  [OK] 家宽端口 ${LISTEN_PORT} 独立白名单已生效并配置开机自启 (${RES_SVC})"
         else
-            echo "  [警告] nftables 家宽白名单加载失败！请检查内核 nftables 支持！" >&2
+            echo "  [错误] nftables 家宽白名单加载失败！已中止以免无白名单暴露端口，请检查内核 nftables 支持。" >&2
+            exit 1
         fi
     else
-        echo "  [警告] 白名单 IP (${RES_WHITELIST_IP}) 含非法地址，已跳过防火墙白名单以免断联！" >&2
+        echo "  [错误] 白名单 IP (${RES_WHITELIST_IP}) 含非法地址，已中止部署以防无白名单暴露端口！" >&2
+        exit 1
     fi
 elif [ "$MODE" = "1" ] && [ "$REALITY_SUBMODE" = "3" ]; then
     systemctl disable --now "res-guard-${LISTEN_PORT}.service" >/dev/null 2>&1 || true

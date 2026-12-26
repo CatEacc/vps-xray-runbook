@@ -150,8 +150,8 @@ check_exit_input() {
 
 validate_port() {
     local p="$1" def="$2"
-    if [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -ge 1 ] && [ "$p" -le 65535 ]; then
-        echo "$p"
+    if [[ "$p" =~ ^[0-9]+$ ]] && [ "$((10#$p))" -ge 1 ] && [ "$((10#$p))" -le 65535 ]; then
+        echo "$((10#$p))"
     else
         printf "  ${ORANGE}-> [提示] 端口 '%s' 非法，已自动使用默认端口 %s${R}\n" "$p" "$def" >&2
         echo "$def"
@@ -1496,11 +1496,18 @@ EOF
             fi
             printf "  ${GREEN}-> [防扫已生效]${R} 回源端口 ${WHITE}%s${R} 已通过 nftables 独立表锁定仅放行 Cloudflare 官方 IP 段。\n" "$LISTEN_PORT"
         else
-            printf "  ${ORANGE}-> [警告] nftables 加载 cf-origin-guard 失败，已跳过回源白名单锁定。${R}\n" >&2
+            printf "  ${RED}-> [错误] nftables 加载 cf-origin-guard 失败，已中止以防无白名单暴露回源端口！${R}\n" >&2
+            exit 1
         fi
     else
-        printf "  ${ORANGE}-> [警告] 拉取 Cloudflare 官方 IP 段失败，已跳过回源白名单锁定以防误封。${R}\n" >&2
+        printf "  ${RED}-> [错误] 拉取 Cloudflare 官方 IP 段失败，已中止以防误封或无白名单暴露！${R}\n" >&2
+        exit 1
     fi
+elif [ "$MODE" = "2" ]; then
+    svc_disable_now "cf-origin-guard-${LISTEN_PORT}"
+    nft delete table inet "cf_origin_guard_${LISTEN_PORT}" >/dev/null 2>&1 || true
+    rm -f "/etc/nftables.d/cf-origin-guard-${LISTEN_PORT}.nft" "/etc/systemd/system/cf-origin-guard-${LISTEN_PORT}.service" "/etc/init.d/cf-origin-guard-${LISTEN_PORT}"
+    [ "$IS_SYSTEMD" = "1" ] && systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
 echo "[2/4] 写入按内存分档的高并发网络内核栈 (BBR + FQ + MPTCP=0)..."
@@ -1818,8 +1825,11 @@ new_client_emails = []
 tag = f"in-{port}"
 
 if mode == "1" and submode == "3":
-    tag = f"ss-res-{port}"
-    ss_pass = base64.b64encode(secrets.token_bytes(32)).decode()
+    existing_ss = existing_same_port[0] if (existing_same_port and existing_same_port[0].get("protocol") == "shadowsocks") else None
+    tag = existing_ss.get("tag") if (existing_ss and existing_ss.get("tag")) else f"ss-res-{port}"
+    ss_pass = existing_ss.get("settings", {}).get("password") if existing_ss else ""
+    if not ss_pass:
+        ss_pass = base64.b64encode(secrets.token_bytes(32)).decode()
     inbounds.append({
         "tag": tag, "listen": "::", "port": port, "protocol": "shadowsocks",
         "settings": {"method": "2022-blake3-aes-256-gcm", "password": ss_pass, "network": "tcp,udp"},
@@ -2041,7 +2051,7 @@ if relay_valid:
             "settings": {"address": res_ip, "port": int(res_port), "method": "2022-blake3-aes-256-gcm", "password": res_pass},
         })
     if reused_inb is not None and new_client_emails:
-        custom_rules.insert(0, {"type": "field", "user": new_client_emails, "outboundTag": ob_tag})
+        custom_rules.insert(0, {"type": "field", "inboundTag": [tag], "user": new_client_emails, "outboundTag": ob_tag})
     else:
         custom_rules.append({"type": "field", "inboundTag": [tag], "outboundTag": ob_tag})
 elif reused_inb is not None and new_client_emails:
@@ -2050,7 +2060,7 @@ elif reused_inb is not None and new_client_emails:
         for r in custom_rules
     )
     if has_inb_relay:
-        custom_rules.insert(0, {"type": "field", "user": new_client_emails, "outboundTag": "direct"})
+        custom_rules.insert(0, {"type": "field", "inboundTag": [tag], "user": new_client_emails, "outboundTag": "direct"})
 
 for _ob in outbounds:
     if _ob.get("protocol") in ("shadowsocks", "socks", "http") and isinstance(_ob.get("settings"), dict) and "servers" in _ob["settings"]:
@@ -2107,7 +2117,15 @@ if share_link:
     print("SHARE_LINK=" + share_link)
 GENPY
 
-if [ "$MODE" = "1" ] && [ "$SUBMODE" = "3" ] && [ -n "$RES_WHITELIST_IP" ] && command -v nft >/dev/null 2>&1; then
+if [ "$MODE" = "1" ] && [ "$SUBMODE" = "3" ] && [ -n "$RES_WHITELIST_IP" ]; then
+    if get_ssh_ports | grep -qx "$LISTEN_PORT"; then
+        echo "  [错误] 家宽监听端口 ${LISTEN_PORT} 与当前 SSH 管理端口冲突，已中止加载白名单以防 SSH 失联！请更换端口。" >&2
+        exit 1
+    fi
+    if ! command -v nft >/dev/null 2>&1; then
+        echo "  [错误] 已填写家宽白名单但系统未安装 nftables，已中止以防无白名单暴露端口！" >&2
+        exit 1
+    fi
     mkdir -p /etc/nftables.d
     if LISTEN_PORT="$LISTEN_PORT" RES_WHITELIST_IP="$RES_WHITELIST_IP" python3 - << 'NFTPY'
 import os, re, ipaddress
@@ -2185,10 +2203,12 @@ EOF
             fi
             echo "  [OK] 家宽端口 ${LISTEN_PORT} 独立白名单已生效并配置开机自启"
         else
-            echo "  [警告] nftables 家宽白名单加载失败！请检查内核 nftables 支持！" >&2
+            echo "  [错误] nftables 家宽白名单加载失败！已中止以免无白名单暴露端口，请检查内核 nftables 支持。" >&2
+            exit 1
         fi
     else
-        echo "  [警告] 白名单 IP (${RES_WHITELIST_IP}) 含非法地址，已跳过防火墙白名单以免断联！" >&2
+        echo "  [错误] 白名单 IP (${RES_WHITELIST_IP}) 含非法地址，已中止部署以防无白名单暴露端口！" >&2
+        exit 1
     fi
 elif [ "$MODE" = "1" ] && [ "$SUBMODE" = "3" ]; then
     svc_disable_now "res-guard-${LISTEN_PORT}"
