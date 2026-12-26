@@ -315,7 +315,6 @@ table inet reality_self_guard {
     chain input {
         type filter hook input priority 0; policy accept;
         iifname != "lo" tcp dport ${backend_port} drop
-        iifname != "lo" udp dport ${backend_port} drop
     }
 }
 EOF
@@ -1683,7 +1682,7 @@ ENABLE_MLDSA65="$ENABLE_MLDSA65" ENABLE_ANTISTEAL="${ENABLE_ANTISTEAL:-n}" VLESS
 RES_PROTO="${RES_PROTO:-ss}" RES_IP="$RES_IP" RES_PORT="$RES_PORT" RES_USER="${RES_USER:-}" RES_SS_PASS="$RES_SS_PASS" XRAY_BUF="$XRAY_BUF" \
 NODE_PREFIX="${NODE_PREFIX:-}" CLIENT_COUNT="${CLIENT_COUNT:-1}" CLIENT_REMARKS="${CLIENT_REMARKS:-}" \
 SERVER_IP="$SERVER_IP" XRAY_BIN="$XRAY_BIN" XRAY_CFG="$XRAY_CFG" python3 - << 'GENPY' > /tmp/pure_result.txt
-import os, json, uuid, secrets, subprocess, urllib.parse, base64, re
+import os, sys, json, uuid, secrets, subprocess, urllib.parse, base64, re
 os.umask(0o077)
 
 mode = os.environ["MODE"]
@@ -2192,9 +2191,9 @@ EOF
         echo "  [警告] 白名单 IP (${RES_WHITELIST_IP}) 含非法地址，已跳过防火墙白名单以免断联！" >&2
     fi
 elif [ "$MODE" = "1" ] && [ "$SUBMODE" = "3" ]; then
-    svc_disable_now res-guard
-    nft delete table inet res_guard >/dev/null 2>&1 || true
-    rm -f /etc/nftables.d/res-whitelist.nft /etc/systemd/system/res-guard.service /etc/init.d/res-guard
+    svc_disable_now "res-guard-${LISTEN_PORT}"
+    nft delete table inet "res_guard_${LISTEN_PORT}" >/dev/null 2>&1 || true
+    rm -f "/etc/nftables.d/res-whitelist-${LISTEN_PORT}.nft" "/etc/systemd/system/res-guard-${LISTEN_PORT}.service" "/etc/init.d/res-guard-${LISTEN_PORT}"
     [ "$IS_SYSTEMD" = "1" ] && systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 

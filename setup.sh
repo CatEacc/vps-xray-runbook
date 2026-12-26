@@ -304,7 +304,6 @@ table inet reality_self_guard {
     chain input {
         type filter hook input priority 0; policy accept;
         iifname != "lo" tcp dport ${backend_port} drop
-        iifname != "lo" udp dport ${backend_port} drop
     }
 }
 EOF
