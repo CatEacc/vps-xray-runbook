@@ -256,6 +256,12 @@ setup_reality_self_steal_caddy() {
 </body>
 </html>
 EOF
+    local caddy_bak=""
+    if [ -f "$caddyfile" ]; then
+        caddy_bak="${caddyfile}.bak.$(date +%Y%m%d%H%M%S)"
+        cp -a "$caddyfile" "$caddy_bak"
+        printf "  ${ORANGE}-> [保护] 检测到已有 %s，已自动备份至 %s${R}\n" "$caddyfile" "$caddy_bak"
+    fi
     cat > "$caddyfile" << EOF
 {
     https_port ${backend_port}
@@ -284,6 +290,11 @@ EOF
     if [ "$ok" -ne 1 ]; then
         printf "  ${RED}[错误] Caddy 自动签发 %s 的 TLS 1.3 证书失败！请检查 80 端口是否放行及域名是否关闭 CF 小黄云。${R}\n" "$domain"
         journalctl -u caddy -n 20 --no-pager 2>/dev/null || true
+        if [ -n "$caddy_bak" ] && [ -f "$caddy_bak" ]; then
+            cp -a "$caddy_bak" "$caddyfile"
+            systemctl restart caddy 2>/dev/null || true
+            printf "  ${ORANGE}-> [恢复] 已还原原有 %s 配置。${R}\n" "$caddyfile"
+        fi
         exit 1
     fi
     if command -v nft >/dev/null 2>&1; then
@@ -841,7 +852,7 @@ case "$MODE" in
         REALITY_SUBMODE="${REALITY_SUBMODE:-1}"
 
         if [ "$REALITY_SUBMODE" = "3" ]; then
-            DEF_PORT=$((20000 + RANDOM % 30000))
+            DEF_PORT=$((50001 + RANDOM % 10000))
             read -rp "$(printf "  ${YELLOW}请输入家宽落地 SS-2022 监听端口 (回车默认随机高位端口 ${CYAN}${DEF_PORT}${YELLOW}): ${R}")" LISTEN_PORT
             check_exit_input "$LISTEN_PORT"
             LISTEN_PORT=$(validate_port "${LISTEN_PORT:-$DEF_PORT}" "$DEF_PORT")
@@ -1552,11 +1563,6 @@ if [ ! -f /swapfile ]; then
 fi
 if swapon --show=NAME --noheadings 2>/dev/null | grep -qx "/swapfile"; then
     grep -q "/swapfile" /etc/fstab || echo "/swapfile none swap sw,nofail 0 0" >> /etc/fstab
-    if [ -f /swap.img ] && [ "$(stat -c%s /swap.img 2>/dev/null || echo 1073741824)" -lt 943718400 ]; then
-        swapoff /swap.img 2>/dev/null || true
-        safe_sed_i '\|/swap\.img|d' /etc/fstab
-        rm -f /swap.img
-    fi
 fi
 
 if command -v nft >/dev/null 2>&1; then
@@ -1615,10 +1621,13 @@ if [ "$MODE" = "2" ] && [[ "${CF_ORIGIN_GUARD:-n}" =~ ^[Yy]$ ]] && command -v nf
         _cf_v4_csv=$(printf '%s\n' "$_cf_v4" | paste -sd ',' -)
         _cf_v6_csv=$(printf '%s\n' "$_cf_v6" | paste -sd ',' -)
         mkdir -p /etc/nftables.d
+        CF_TBL="cf_origin_guard_${LISTEN_PORT}"
+        CF_NFT="/etc/nftables.d/cf-origin-guard-${LISTEN_PORT}.nft"
+        CF_SVC="cf-origin-guard-${LISTEN_PORT}.service"
         {
-            echo "table inet cf_origin_guard"
-            echo "delete table inet cf_origin_guard"
-            echo "table inet cf_origin_guard {"
+            echo "table inet ${CF_TBL}"
+            echo "delete table inet ${CF_TBL}"
+            echo "table inet ${CF_TBL} {"
             echo "    chain input {"
             echo "        type filter hook input priority filter; policy accept;"
             echo "        tcp dport ${LISTEN_PORT} iifname \"lo\" accept"
@@ -1629,25 +1638,25 @@ if [ "$MODE" = "2" ] && [[ "${CF_ORIGIN_GUARD:-n}" =~ ^[Yy]$ ]] && command -v nf
             echo "        tcp dport ${LISTEN_PORT} drop"
             echo "    }"
             echo "}"
-        } > /etc/nftables.d/cf-origin-guard.nft
-        if nft -f /etc/nftables.d/cf-origin-guard.nft 2>/dev/null; then
-            cat << 'EOF' > /etc/systemd/system/cf-origin-guard.service
+        } > "$CF_NFT"
+        if nft -f "$CF_NFT" 2>/dev/null; then
+            cat << EOF > "/etc/systemd/system/${CF_SVC}"
 [Unit]
-Description=Allow Only Cloudflare Origin IPs on CF Backhaul Port
+Description=Allow Only Cloudflare Origin IPs on CF Backhaul Port ${LISTEN_PORT}
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /etc/nftables.d/cf-origin-guard.nft
-ExecStop=/usr/sbin/nft delete table inet cf_origin_guard
+ExecStart=/usr/sbin/nft -f ${CF_NFT}
+ExecStop=/usr/sbin/nft delete table inet ${CF_TBL}
 
 [Install]
 WantedBy=multi-user.target
 EOF
-            systemctl daemon-reload && systemctl enable --now cf-origin-guard.service >/dev/null 2>&1 || true
-            printf "  ${GREEN}-> [防扫已生效]${R} 回源端口 ${WHITE}%s${R} 已通过 nftables 锁定仅放行 Cloudflare 官方 IP 段（防 Censys/Shodan 直扫）。\n" "$LISTEN_PORT"
+            systemctl daemon-reload && systemctl enable --now "${CF_SVC}" >/dev/null 2>&1 || true
+            printf "  ${GREEN}-> [防扫已生效]${R} 回源端口 ${WHITE}%s${R} 已通过 nftables 独立表锁定仅放行 Cloudflare 官方 IP 段 (%s)。\n" "$LISTEN_PORT" "$CF_SVC"
         else
             printf "  ${ORANGE}-> [警告] nftables 加载 cf-origin-guard 失败，已跳过回源白名单锁定。${R}\n" >&2
         fi
@@ -1852,7 +1861,9 @@ case "$ARCH" in
 esac
 
 FRESH_XUI_PASS=""
+FRESH_XUI_INSTALLED=0
 if [ ! -x /usr/local/x-ui/x-ui ]; then
+    FRESH_XUI_INSTALLED=1
     install -m 600 /dev/null /tmp/xui_install.log
     # 实时流式输出安装进度，喂足多次 n 并加 300s 超时防上游交互或下载卡死
     (printf 'n\nn\nn\nn\nn\n' | timeout 300 bash <(curl -fsSL --connect-timeout 15 --max-time 30 https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh) "$XUI_VERSION" 2>&1 || true) | tee /tmp/xui_install.log
@@ -1864,14 +1875,15 @@ if [ ! -x /usr/local/x-ui/x-ui ]; then
     exit 1
 fi
 
-# 拔除 3x-ui 安装脚本可能生成的 6 天期裸 IP ACME 证书（防止公网 CT 日志暴露 IP）
-rm -rf /root/cert/ip /root/.acme.sh/[0-9]*.[0-9]*.[0-9]*.[0-9]* /var/log/x-ui/access.log 2>/dev/null || true
-if command -v crontab >/dev/null 2>&1; then
-    (crontab -l 2>/dev/null | grep -v "/root/cert/ip" || true) | crontab - 2>/dev/null || true
+# 仅首次全新安装 3x-ui 时清理其可能生成的裸 IP ACME 证书，避免误删用户存量证书与备份
+if [ "$FRESH_XUI_INSTALLED" = "1" ]; then
+    rm -rf /root/cert/ip 2>/dev/null || true
+    if command -v crontab >/dev/null 2>&1; then
+        (crontab -l 2>/dev/null | grep -v "/root/cert/ip" || true) | crontab - 2>/dev/null || true
+    fi
 fi
 
 # 先完成 Xray 二进制下载与 SHA256 校验，再停 x-ui 写库，避免下载失败导致全机断网
-rm -f /usr/local/x-ui/bin/*.bak
 XRAY_DL_DIR="${SCRIPT_TMPDIR}/xray-install"
 mkdir -p "$XRAY_DL_DIR"
 XRAY_ZIP_URL="https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip"
@@ -2462,9 +2474,9 @@ if user_cnt == 0:
 v4 = [str(n) for n in ipaddress.collapse_addresses(v4_nets)]
 v6 = [str(n) for n in ipaddress.collapse_addresses(v6_nets)]
 lines = [
-    "table inet res_guard",
-    "delete table inet res_guard",
-    "table inet res_guard {",
+    f"table inet res_guard_{port}",
+    f"delete table inet res_guard_{port}",
+    f"table inet res_guard_{port} {{",
     f"    set trusted_relays_v4 {{ type ipv4_addr; flags interval; elements = {{ {', '.join(v4)} }}; }}",
     f"    set trusted_relays_v6 {{ type ipv6_addr; flags interval; elements = {{ {', '.join(v6)} }}; }}",
     "    chain input {",
@@ -2478,33 +2490,32 @@ lines = [
     f"        tcp dport {port} drop",
     f"        udp dport {port} drop",
     "    }",
-    "    chain output {",
-    "        type filter hook output priority filter; policy accept;",
-    "        tcp dport 25 reject with tcp reset",
-    "    }",
     "}",
 ]
-open("/etc/nftables.d/res-guard.nft", "w", encoding="utf-8").write("\n".join(lines) + "\n")
+open(f"/etc/nftables.d/res-guard-{port}.nft", "w", encoding="utf-8").write("\n".join(lines) + "\n")
 NFTPY
     then
-        if nft -f /etc/nftables.d/res-guard.nft; then
-            cat << 'EOF' > /etc/systemd/system/res-guard.service
+        RES_TBL="res_guard_${LISTEN_PORT}"
+        RES_NFT="/etc/nftables.d/res-guard-${LISTEN_PORT}.nft"
+        RES_SVC="res-guard-${LISTEN_PORT}.service"
+        if nft -f "$RES_NFT"; then
+            cat << EOF > "/etc/systemd/system/${RES_SVC}"
 [Unit]
-Description=Residential Landing Port Whitelist
+Description=Residential Landing Port ${LISTEN_PORT} Whitelist
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /etc/nftables.d/res-guard.nft
-ExecStop=/usr/sbin/nft delete table inet res_guard
+ExecStart=/usr/sbin/nft -f ${RES_NFT}
+ExecStop=/usr/sbin/nft delete table inet ${RES_TBL}
 
 [Install]
 WantedBy=multi-user.target
 EOF
-            systemctl daemon-reload && systemctl enable --now res-guard.service >/dev/null 2>&1 || true
-            echo "  [OK] 家宽端口 ${LISTEN_PORT} 白名单已生效并配置开机自启 (res-guard.service)"
+            systemctl daemon-reload && systemctl enable --now "${RES_SVC}" >/dev/null 2>&1 || true
+            echo "  [OK] 家宽端口 ${LISTEN_PORT} 独立白名单已生效并配置开机自启 (${RES_SVC})"
         else
             echo "  [警告] nftables 家宽白名单加载失败！请检查内核 nftables 支持！" >&2
         fi
@@ -2512,9 +2523,9 @@ EOF
         echo "  [警告] 白名单 IP (${RES_WHITELIST_IP}) 含非法地址，已跳过防火墙白名单以免断联！" >&2
     fi
 elif [ "$MODE" = "1" ] && [ "$REALITY_SUBMODE" = "3" ]; then
-    systemctl disable --now res-guard.service >/dev/null 2>&1 || true
-    nft delete table inet res_guard >/dev/null 2>&1 || true
-    rm -f /etc/nftables.d/res-guard.nft /etc/systemd/system/res-guard.service
+    systemctl disable --now "res-guard-${LISTEN_PORT}.service" >/dev/null 2>&1 || true
+    nft delete table inet "res_guard_${LISTEN_PORT}" >/dev/null 2>&1 || true
+    rm -f "/etc/nftables.d/res-guard-${LISTEN_PORT}.nft" "/etc/systemd/system/res-guard-${LISTEN_PORT}.service"
     systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 

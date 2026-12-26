@@ -140,7 +140,8 @@ RestartSec=3
 WantedBy=multi-user.target
 EOF
     systemctl daemon-reload
-    systemctl enable --now cateacc-sub.service
+    systemctl enable cateacc-sub.service >/dev/null 2>&1 || true
+    systemctl restart cateacc-sub.service
     sleep 2
 
     show_status
@@ -181,6 +182,10 @@ show_status() {
 uninstall_sub() {
     require_root
     systemctl disable --now cateacc-sub.service 2>/dev/null || true
+    if systemctl is-active --quiet cateacc-sub.service 2>/dev/null; then
+        printf "  ${RED}[错误]${R} cateacc-sub.service 未能停止，已保留配置文件以便排查。\n" >&2
+        exit 1
+    fi
     rm -f "$SERVICE_FILE"
     rm -rf "$SUB_DIR" "$SUB_WEBROOT"
     systemctl daemon-reload 2>/dev/null || true
