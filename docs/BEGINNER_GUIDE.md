@@ -36,7 +36,7 @@ ssh root@1.2.3.4
 > 3. 如果报 **`Connection timed out`**（超时连不上）：
 >    - 先把电脑断开 Wi-Fi，改连 **手机 4G/5G 热点** 换个公网 IP 再试（排查是不是刚才密码输错触发了防爆破，或本地宽带连机房 22 端口抽风）；
 >    - 去 [ping.pe](https://ping.pe) 测一下 `你的IP:22`，如果**海外全绿、国内全红**说明 IP 被墙了，本地开一下代理再连；
->    - **终极兜底**：直接登录主机商欢迎邮件里的控制面板（如 SolusVM），点 **「VNC / HTML5 Console」** 网页控制台直连服务器，那个不走 22 端口肯定能进。
+>    - **备用方案**：直接登录主机商欢迎邮件里的控制面板（如 SolusVM），点 **「VNC / HTML5 Console」** 网页控制台直连服务器，不走 22 端口一般都能进。
 
 ---
 
@@ -52,7 +52,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 > **重要选型提醒（先看自己的 VPS 线路再选方案）**：
 > - **有中国大陆回国优化线路的机子**（如 CN2 GIA / 9929 / CMIN2 / 精品日新）：直接选模式 **`[1]` VLESS + REALITY**，直连延迟最低、跑满带宽。
-> - **普通廉价机房（如 RackNerd 等没有回国优化的美西普通线路）**：晚高峰直连 REALITY 容易丢包卡顿，**这是机房本身回国线路问题，不是脚本或协议问题**——这类机器强烈建议直接选模式 **`[2]` Cloudflare CDN 优选**（自带企业级优选入口）或模式 **`[3]` Hysteria 2**。
+> - **普通廉价机房（如 RackNerd 等没有回国优化的美西普通线路）**：晚高峰直连 REALITY 容易丢包卡顿，属于机房回国线路本身的问题，建议直接选模式 **`[2]` Cloudflare CDN 优选**（内置优选入口）或模式 **`[3]` Hysteria 2**。
 
 1. 主菜单输入 **`1`** 回车（选 `VLESS + REALITY`，**无需买域名**；如果买的是 RN 等无回国优化廉价机或 IP 已墙，推荐直接选 `2`）。
 2. 协议形态输入 **`2`** 回车（选 `VLESS + raw + REALITY + Vision`，小火箭 / v2rayN / Clash 全客户端通吃）。
@@ -234,7 +234,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 | :--- | :--- | :--- |
 | **SSH / FinalShell 连不上，报 `Connection timed out` 或 `Connection closed by ... port 22`** | IP 被墙 / 旧版脚本输错密码太多次触发 `fail2ban` 封了自己家里 IP / 梯子套娃 / 安全组没放行 | 新版脚本已自动把当前 SSH 来源 IP 加进 `ignoreip` 白名单并放宽阈值；若仍被误封，先关电脑梯子或连**手机 4G/5G 热点**换个 IP 连上（或进商家后台 VNC），执行 `fail2ban-client unban --all` 一键解封 |
 | **只装了模式 `[3]`（Hysteria 2），进 3x-ui 面板看到没节点也没客户端，但链接能正常用** | Hysteria 2 走的是独立官方服务端 `hysteria-server`（UDP 8443），不归 3x-ui（Xray）管理 | **完全正常，不是 Bug**；若要在 3x-ui 里看到节点，再跑一次脚本选模式 `[1]` 或 `[2]` 即可，与 Hy2 完全共存不冲突 |
-| **直连 VLESS REALITY 晚高峰很卡、丢包严重** | 廉价普通机房（如 RackNerd）没有中国大陆回国优化线路，属于线路问题而非脚本问题 | 改用模式 **`[2]` Cloudflare CDN 优选**（自带实测企业级入口）或模式 **`[3]` Hysteria 2** |
+| **直连 VLESS REALITY 晚高峰很卡、丢包严重** | 廉价普通机房（如 RackNerd）没有中国大陆回国优化线路 | 改用模式 **`[2]` Cloudflare CDN 优选**（自带实测优选入口）或模式 **`[3]` Hysteria 2** |
 | **小火箭能导入、延迟测试（Ping）也通，但内外网都打不开** | 延迟测试只是 TCPing 端口，不代表 REALITY 握手成功；老版小火箭/旧指纹不兼容 Xray v26.x 后量子握手，叠加全局路由选了「代理」或导入了坏配置 | 1）先把小火箭升级到 App Store 最新版；2）全局路由改选「配置」并切回 `default.conf` 或上面第 2 步的防漏配置；3）节点编辑里把指纹改为 `chrome`（新版 Chrome 140+）或 `safari` |
 | **Clash / Mihomo 导入 REALITY 节点一直超时报 `REALITY authentication failed`** | Mihomo 默认关闭后量子握手，无法匹配 Xray v26.x + 后量子 SNI | 升级 Mihomo 内核到最新版，并在节点 `reality-opts:` 下添加 `support-x25519mlkem768: true` |
 | **节点测速超时、完全连不上** | 云厂商安全组没放行 `443`（或你选的端口）/ 节点地址误填了 `localhost` | 检查 AWS/阿里云/甲骨文后台安全组放行对应 TCP 端口；检查客户端里服务器地址是不是 VPS 真实公网 IP |

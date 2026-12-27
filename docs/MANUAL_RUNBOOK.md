@@ -1,4 +1,4 @@
-# Xray-core & 3x-ui 生产级底层手搓运维手册（阶段零 ～ 阶段七）
+# Xray-core & 3x-ui 底层手动运维手册（阶段零 ～ 阶段七）
 
 > 本文档为 [`CatEacc/vps-xray-runbook`](../README.md) 的完整底层原理解析与纯手动配置参考。如果你只想快速部署，直接返回主页运行一键脚本 `setup.sh` 或 `pure.sh` 即可。
 
@@ -509,7 +509,7 @@ systemctl restart x-ui
 * **定位**：无需自备域名与证书，消除服务端 TLS 指纹且免疫证书链攻击，纯 TCP/H2 免疫运营商 UDP QoS。
 * **严格对齐 `XTLS/REALITY` 官方规范**：
   1. **两种推荐组合（严禁裸跑 TLS-in-TLS）**：
-     * **组合 A（全客户端通吃、极致低延迟）**：`network: "raw"` + `security: "reality"` + **`flow: "xtls-rprx-vision"`**（抹平 TLS-in-TLS 特征，v2rayN / Shadowrocket / Mihomo / sing-box 全支持）；
+     * **组合 A（全客户端兼容、低延迟）**：`network: "raw"` + `security: "reality"` + **`flow: "xtls-rprx-vision"`**（抹平 TLS-in-TLS 特征，v2rayN / Shadowrocket / Mihomo / sing-box 全支持）；
      * **组合 B（最新 H2/XMUX 抗特征）**：`network: "xhttp"` + `security: "reality"`（`flow` 留空，`xhttpSettings` 保持极简 `path` + `mode: "auto"`，适配最新版 Xray-core 客户端）。
   2. **端口选型**：
      * 有独立 IP 且 443 空闲时**优先推荐 `443`**（最贴近常规 HTTPS 服务，有条件还可将 TCP/80 与 UDP/443 一并转发至同一目标站）；
@@ -684,7 +684,7 @@ systemctl is-active x-ui chrony && ss -tlnp | grep -E '443|2053|8443'
 
 ---
 
-## 阶段七：生产级安全与工程最佳实践自查矩阵
+## 阶段七：安全与运维自查清单
 
 | 风险维度 | 常见隐患 | 本手册工程实践 |
 | :--- | :--- | :--- |
