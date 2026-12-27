@@ -175,7 +175,7 @@ safe_sed_i() {
 # ------------------------------------------------------------------------------
 # 0. 交互菜单（也支持命令行传参: bash setup.sh [1-8|sni]）
 # ------------------------------------------------------------------------------
-MODE="${1:-}"
+MODE="${1:-${MODE:-}}"
 SNI_QUERY_ARG="${2:-}"
 if [ -z "$MODE" ]; then
     clear 2>/dev/null || true
@@ -210,8 +210,8 @@ if [ -z "$MODE" ]; then
 fi
 
 # 通用变量初始化
-LISTEN_PORT=""
-REALITY_SUBMODE="1"   # 1=XHTTP+REALITY, 2=raw+Vision+REALITY, 3=家宽SS-2022落地
+LISTEN_PORT="${LISTEN_PORT:-${PORT:-}}"
+REALITY_SUBMODE="${REALITY_SUBMODE:-${SUBMODE:-1}}"   # 1=XHTTP+REALITY, 2=raw+Vision+REALITY, 3=家宽SS-2022落地
 REALITY_SNI="addons.mozilla.org"
 REALITY_SELF_STEAL="0"
 CF_DOMAIN="cf.example.com"
@@ -336,7 +336,7 @@ ENABLE_RELAY="n"
 RES_IP=""
 RES_PORT=""
 RES_SS_PASS=""
-RES_WHITELIST_IP=""
+RES_WHITELIST_IP="${RES_WHITELIST_IP:-}"
 
 verify_reality_sni() {
     local target_sni="$1"
@@ -771,7 +771,7 @@ prompt_relay_target() {
             local remote_out=""
             if command -v sshpass >/dev/null 2>&1; then
                 remote_out=$(SSHPASS="$RES_SSH_PASS" sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -p "$RES_SSH_PORT" "root@${RES_SSH_IP}" \
-                    "curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/setup.sh -o /tmp/_res_setup.sh && printf '3\n\n%s\n' '${safe_src_ip}' | bash /tmp/_res_setup.sh 1; rm -f /tmp/_res_setup.sh" 2>&1 || true)
+                    "curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/main/setup.sh -o /tmp/_res_setup.sh && AUTO_YES=1 SUBMODE=3 RES_WHITELIST_IP='${safe_src_ip}' bash /tmp/_res_setup.sh 1; rm -f /tmp/_res_setup.sh" 2>&1 || true)
             fi
             unset RES_SSH_PASS SSHPASS
             RES_IP=$(printf "%s\n" "$remote_out" | grep -oE 'SS_IP=[^[:space:]]+' | tail -n 1 | cut -d'=' -f2- || true)
@@ -842,21 +842,29 @@ SSPY
 
 case "$MODE" in
     1)
-        echo ""
-        printf "  ${CYAN}─── 方案 1 子模式选择 ───${R}\n"
-        printf "  ${GREEN}[1]${R} ${WHITE}VLESS + XHTTP + REALITY${R} ${DIM}（RPRX 最新 H2/XMUX，适合新版 v2rayN/v2rayNG）${R}\n"
-        printf "  ${GREEN}[2]${R} ${WHITE}VLESS + raw + REALITY + Vision${R} ${CYAN}（全客户端通吃，极低延迟）${R}\n"
-        printf "  ${GREEN}[3]${R} ${WHITE}设为【海外住宅家宽落地机】${R} ${PINK}（随机高位端口 SS-2022，供优化机一键中转）${R}\n"
-        read -rp "$(printf "  ${YELLOW}请选择子模式 [1-3] (回车默认 1，输入 0/q/exit 退出): ${R}")" REALITY_SUBMODE
-        check_exit_input "$REALITY_SUBMODE"
-        REALITY_SUBMODE="${REALITY_SUBMODE:-1}"
+        if [ "${AUTO_YES:-0}" = "1" ] && [ -n "${SUBMODE:-}" ]; then
+            REALITY_SUBMODE="$SUBMODE"
+        else
+            echo ""
+            printf "  ${CYAN}─── 方案 1 子模式选择 ───${R}\n"
+            printf "  ${GREEN}[1]${R} ${WHITE}VLESS + XHTTP + REALITY${R} ${DIM}（RPRX 最新 H2/XMUX，适合新版 v2rayN/v2rayNG）${R}\n"
+            printf "  ${GREEN}[2]${R} ${WHITE}VLESS + raw + REALITY + Vision${R} ${CYAN}（全客户端通吃，极低延迟）${R}\n"
+            printf "  ${GREEN}[3]${R} ${WHITE}设为【海外住宅家宽落地机】${R} ${PINK}（随机高位端口 SS-2022，供优化机一键中转）${R}\n"
+            read -rp "$(printf "  ${YELLOW}请选择子模式 [1-3] (回车默认 1，输入 0/q/exit 退出): ${R}")" REALITY_SUBMODE
+            check_exit_input "$REALITY_SUBMODE"
+            REALITY_SUBMODE="${REALITY_SUBMODE:-1}"
+        fi
 
         if [ "$REALITY_SUBMODE" = "3" ]; then
             DEF_PORT=$((50001 + RANDOM % 10000))
-            read -rp "$(printf "  ${YELLOW}请输入家宽落地 SS-2022 监听端口 (回车默认随机高位端口 ${CYAN}${DEF_PORT}${YELLOW}): ${R}")" LISTEN_PORT
-            check_exit_input "$LISTEN_PORT"
-            LISTEN_PORT=$(validate_port "${LISTEN_PORT:-$DEF_PORT}" "$DEF_PORT")
-            read -rp "$(printf "  ${YELLOW}请输入允许连入的前置优化机 IP（留空则不设白名单，多个用逗号分隔）: ${R}")" RES_WHITELIST_IP
+            if [ "${AUTO_YES:-0}" = "1" ]; then
+                LISTEN_PORT=$(validate_port "${LISTEN_PORT:-$DEF_PORT}" "$DEF_PORT")
+            else
+                read -rp "$(printf "  ${YELLOW}请输入家宽落地 SS-2022 监听端口 (回车默认随机高位端口 ${CYAN}${DEF_PORT}${YELLOW}): ${R}")" LISTEN_PORT
+                check_exit_input "$LISTEN_PORT"
+                LISTEN_PORT=$(validate_port "${LISTEN_PORT:-$DEF_PORT}" "$DEF_PORT")
+                read -rp "$(printf "  ${YELLOW}请输入允许连入的前置优化机 IP（留空则不设白名单，多个用逗号分隔）: ${R}")" RES_WHITELIST_IP
+            fi
         else
             read -rp "$(printf "  ${YELLOW}请输入 REALITY 监听端口 (回车默认 443，也可手动输入如 8443): ${R}")" LISTEN_PORT
             check_exit_input "$LISTEN_PORT"
@@ -1050,6 +1058,11 @@ case "$MODE" in
             swapoff /swapfile 2>/dev/null || true
             safe_sed_i '\|^[[:space:]]*/swapfile[[:space:]]|d' /etc/fstab
             rm -f /swapfile "${BACKUP_DIR}/swap_created_by_script"
+        fi
+        if [ -s "${BACKUP_DIR}/apt_units.orig" ]; then
+            while IFS= read -r u; do
+                [ -n "$u" ] && systemctl enable --now "$u" 2>/dev/null || true
+            done < "${BACKUP_DIR}/apt_units.orig"
         fi
         echo "  [完成] 已恢复系统底层调优原厂快照 (拥塞控制: $(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo N/A))"
         exit 0
@@ -1500,6 +1513,10 @@ if [ ! -f "${BACKUP_DIR}/snapshot.done" ]; then
         mkdir -p "$BACKUP_DIR"
         [ -f /etc/fail2ban/jail.local ] && cp -a /etc/fail2ban/jail.local "${BACKUP_DIR}/jail.local.bak"
         [ -f /etc/security/limits.d/99-nofile.conf ] && cp -a /etc/security/limits.d/99-nofile.conf "${BACKUP_DIR}/99-nofile.conf.bak"
+        : > "${BACKUP_DIR}/apt_units.orig"
+        for u in apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service; do
+            systemctl is-enabled "$u" >/dev/null 2>&1 && echo "$u" >> "${BACKUP_DIR}/apt_units.orig" || true
+        done
         : > "${BACKUP_DIR}/sysctl_orig.conf"
         for key in \
             net.core.default_qdisc net.ipv4.tcp_congestion_control net.mptcp.enabled \
@@ -1875,7 +1892,7 @@ if [ ! -x /usr/local/x-ui/x-ui ]; then
     FRESH_XUI_INSTALLED=1
     install -m 600 /dev/null /tmp/xui_install.log
     # 实时流式输出安装进度，喂足多次 n 并加 300s 超时防上游交互或下载卡死
-    (printf 'n\nn\nn\nn\nn\n' | timeout 300 bash <(curl -fsSL --connect-timeout 15 --max-time 30 https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh) "$XUI_VERSION" 2>&1 || true) | tee /tmp/xui_install.log
+    (printf 'n\nn\nn\nn\nn\n' | timeout 300 bash <(curl -fsSL --connect-timeout 15 --max-time 30 "https://raw.githubusercontent.com/MHSanaei/3x-ui/${XUI_VERSION}/install.sh") "$XUI_VERSION" 2>&1 || true) | tee /tmp/xui_install.log
     FRESH_XUI_PASS=$(sed 's/\x1b\[[0-9;]*m//g' /tmp/xui_install.log | awk -F':' '/Password:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' || true)
     rm -f /tmp/xui_install.log
 fi
@@ -1898,17 +1915,19 @@ mkdir -p "$XRAY_DL_DIR"
 XRAY_ZIP_URL="https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip"
 curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 -o "${XRAY_DL_DIR}/xray.zip" "$XRAY_ZIP_URL"
 if command -v sha256sum >/dev/null 2>&1; then
-    if curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 -o "${XRAY_DL_DIR}/xray.zip.dgst" "${XRAY_ZIP_URL}.dgst" 2>/dev/null; then
-        EXPECTED_SHA=$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' "${XRAY_DL_DIR}/xray.zip.dgst" | tr -d '\r\n ')
-        if [ -n "$EXPECTED_SHA" ]; then
-            ACTUAL_SHA=$(sha256sum "${XRAY_DL_DIR}/xray.zip" | awk '{print $1}')
-            if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
-                echo "[错误] Xray-core 安装包 SHA256 校验失败 (期望: ${EXPECTED_SHA}, 实际: ${ACTUAL_SHA})"
-                exit 1
-            fi
-        fi
-    else
-        echo "[警告] 未能拉取 Xray-core .dgst 校验文件，已跳过 SHA256 校验（请留意网络环境）。" >&2
+    if ! curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 -o "${XRAY_DL_DIR}/xray.zip.dgst" "${XRAY_ZIP_URL}.dgst" 2>/dev/null; then
+        echo "[错误] 无法拉取 Xray-core .dgst 校验文件，已中止安装以防使用未校验二进制。" >&2
+        exit 1
+    fi
+    EXPECTED_SHA=$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' "${XRAY_DL_DIR}/xray.zip.dgst" | tr -d '\r\n ')
+    if [ -z "$EXPECTED_SHA" ]; then
+        echo "[错误] Xray-core .dgst 中未解析到 SHA2-256 校验值，已中止安装。" >&2
+        exit 1
+    fi
+    ACTUAL_SHA=$(sha256sum "${XRAY_DL_DIR}/xray.zip" | awk '{print $1}')
+    if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+        echo "[错误] Xray-core 安装包 SHA256 校验失败 (期望: ${EXPECTED_SHA}, 实际: ${ACTUAL_SHA})" >&2
+        exit 1
     fi
 fi
 python3 -m zipfile -e "${XRAY_DL_DIR}/xray.zip" "${XRAY_DL_DIR}/"
@@ -2069,7 +2088,11 @@ if [ "$MODE" = "1" ] && [ "$REALITY_SELF_STEAL" = "1" ]; then
     setup_reality_self_steal_caddy "$REALITY_SNI"
 fi
 
-[ -s /etc/x-ui/x-ui.db ] && cp -a /etc/x-ui/x-ui.db /etc/x-ui/x-ui.db.bak
+if [ -s /etc/x-ui/x-ui.db ]; then
+    cp -a /etc/x-ui/x-ui.db "/etc/x-ui/x-ui.db.bak.$(date +%s)"
+    # shellcheck disable=SC2012
+    ls -1t /etc/x-ui/x-ui.db.bak.* 2>/dev/null | tail -n +6 | xargs -r rm -f
+fi
 install -m 600 /dev/null /tmp/setup_result.txt
 XRAY_BUF=$([ "${MEM_MB:-1000}" -le 700 ] && echo 32 || echo 64) \
 MODE="$MODE" REALITY_SUBMODE="$REALITY_SUBMODE" LISTEN_PORT="$LISTEN_PORT" \
