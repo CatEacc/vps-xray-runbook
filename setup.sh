@@ -1609,7 +1609,11 @@ EOF
     fi
 fi
 
-if [ "$MODE" = "2" ] && [[ "${CF_ORIGIN_GUARD:-n}" =~ ^[Yy]$ ]] && command -v nft >/dev/null 2>&1; then
+if [ "$MODE" = "2" ] && [[ "${CF_ORIGIN_GUARD:-n}" =~ ^[Yy]$ ]]; then
+    if ! command -v nft >/dev/null 2>&1; then
+        echo "  [错误] 已启用 Cloudflare 回源白名单但系统未安装 nftables，已中止以防无白名单暴露回源端口！" >&2
+        exit 1
+    fi
     if get_ssh_ports | grep -qx "$LISTEN_PORT"; then
         echo "  [错误] Cloudflare 回源端口 ${LISTEN_PORT} 与当前 SSH 管理端口冲突，已中止加载白名单以防 SSH 失联！请更换回源端口。" >&2
         exit 1
@@ -1924,6 +1928,94 @@ if ! python3 -c "import sqlite3; c=sqlite3.connect('/etc/x-ui/x-ui.db'); assert 
         sleep 0.5
     done
 fi
+# 若为家宽落地机且填写了前置白名单 IP，在停止 x-ui 与修改数据库之前先完成校验与 nftables 加载（失败即安全中止，零脏配置）
+if [ "$MODE" = "1" ] && [ "$REALITY_SUBMODE" = "3" ] && [ -n "$RES_WHITELIST_IP" ]; then
+    if get_ssh_ports | grep -qx "$LISTEN_PORT"; then
+        echo "  [错误] 家宽监听端口 ${LISTEN_PORT} 与当前 SSH 管理端口冲突，已中止加载白名单以防 SSH 失联！请更换端口。" >&2
+        exit 1
+    fi
+    if ! command -v nft >/dev/null 2>&1; then
+        echo "  [错误] 已填写家宽白名单但系统未安装 nftables，已中止以防无白名单暴露端口！" >&2
+        exit 1
+    fi
+    mkdir -p /etc/nftables.d
+    if LISTEN_PORT="$LISTEN_PORT" RES_WHITELIST_IP="$RES_WHITELIST_IP" python3 - << 'NFTPY'
+import os, re, ipaddress
+port = int(os.environ["LISTEN_PORT"])
+raw = os.environ.get("RES_WHITELIST_IP", "")
+tokens = [t.strip() for t in re.split(r"[,，\s]+", raw) if t.strip()]
+v4_nets = [ipaddress.ip_network("127.0.0.0/8")]
+v6_nets = [ipaddress.ip_network("::1/128")]
+user_cnt = 0
+for t in tokens:
+    net = ipaddress.ip_network(t, strict=False)
+    user_cnt += 1
+    if net.version == 4:
+        v4_nets.append(net)
+    else:
+        v6_nets.append(net)
+if user_cnt == 0:
+    raise SystemExit(1)
+v4 = [str(n) for n in ipaddress.collapse_addresses(v4_nets)]
+v6 = [str(n) for n in ipaddress.collapse_addresses(v6_nets)]
+lines = [
+    f"table inet res_guard_{port}",
+    f"delete table inet res_guard_{port}",
+    f"table inet res_guard_{port} {{",
+    f"    set trusted_relays_v4 {{ type ipv4_addr; flags interval; elements = {{ {', '.join(v4)} }}; }}",
+    f"    set trusted_relays_v6 {{ type ipv6_addr; flags interval; elements = {{ {', '.join(v6)} }}; }}",
+    "    chain input {",
+    "        type filter hook input priority filter; policy accept;",
+    '        iifname "lo" accept',
+    "        ct state established,related accept",
+    f"        tcp dport {port} ip saddr @trusted_relays_v4 accept",
+    f"        udp dport {port} ip saddr @trusted_relays_v4 accept",
+    f"        tcp dport {port} ip6 saddr @trusted_relays_v6 accept",
+    f"        udp dport {port} ip6 saddr @trusted_relays_v6 accept",
+    f"        tcp dport {port} drop",
+    f"        udp dport {port} drop",
+    "    }",
+    "}",
+]
+open(f"/etc/nftables.d/res-guard-{port}.nft", "w", encoding="utf-8").write("\n".join(lines) + "\n")
+NFTPY
+    then
+        RES_TBL="res_guard_${LISTEN_PORT}"
+        RES_NFT="/etc/nftables.d/res-guard-${LISTEN_PORT}.nft"
+        RES_SVC="res-guard-${LISTEN_PORT}.service"
+        if nft -f "$RES_NFT"; then
+            cat << EOF > "/etc/systemd/system/${RES_SVC}"
+[Unit]
+Description=Residential Landing Port ${LISTEN_PORT} Whitelist
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f ${RES_NFT}
+ExecStop=/usr/sbin/nft delete table inet ${RES_TBL}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+            systemctl daemon-reload && systemctl enable --now "${RES_SVC}" >/dev/null 2>&1 || true
+            echo "  [OK] 家宽端口 ${LISTEN_PORT} 独立白名单已生效并配置开机自启 (${RES_SVC})"
+        else
+            echo "  [错误] nftables 家宽白名单加载失败！已中止以免无白名单暴露端口，请检查内核 nftables 支持。" >&2
+            exit 1
+        fi
+    else
+        echo "  [错误] 白名单 IP (${RES_WHITELIST_IP}) 含非法地址，已中止部署以防无白名单暴露端口！" >&2
+        exit 1
+    fi
+elif [ "$MODE" = "1" ] && [ "$REALITY_SUBMODE" = "3" ]; then
+    systemctl disable --now "res-guard-${LISTEN_PORT}.service" >/dev/null 2>&1 || true
+    nft delete table inet "res_guard_${LISTEN_PORT}" >/dev/null 2>&1 || true
+    rm -f "/etc/nftables.d/res-guard-${LISTEN_PORT}.nft" "/etc/systemd/system/res-guard-${LISTEN_PORT}.service"
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
 if systemctl is-active --quiet x-ui 2>/dev/null; then
     XUI_STOPPED_BY_SCRIPT=1
 fi
@@ -2457,94 +2549,6 @@ conn.execute("VACUUM")
 conn.close()
 PYEOF
 chmod 600 /etc/x-ui/x-ui.db 2>/dev/null || true
-
-# 若为家宽落地机且填写了前置白名单 IP，经 Python ipaddress 强校验后自动部署 nftables 保护端口
-if [ "$MODE" = "1" ] && [ "$REALITY_SUBMODE" = "3" ] && [ -n "$RES_WHITELIST_IP" ]; then
-    if get_ssh_ports | grep -qx "$LISTEN_PORT"; then
-        echo "  [错误] 家宽监听端口 ${LISTEN_PORT} 与当前 SSH 管理端口冲突，已中止加载白名单以防 SSH 失联！请更换端口。" >&2
-        exit 1
-    fi
-    if ! command -v nft >/dev/null 2>&1; then
-        echo "  [错误] 已填写家宽白名单但系统未安装 nftables，已中止以防无白名单暴露端口！" >&2
-        exit 1
-    fi
-    mkdir -p /etc/nftables.d
-    if LISTEN_PORT="$LISTEN_PORT" RES_WHITELIST_IP="$RES_WHITELIST_IP" python3 - << 'NFTPY'
-import os, re, ipaddress
-port = int(os.environ["LISTEN_PORT"])
-raw = os.environ.get("RES_WHITELIST_IP", "")
-tokens = [t.strip() for t in re.split(r"[,，\s]+", raw) if t.strip()]
-v4_nets = [ipaddress.ip_network("127.0.0.0/8")]
-v6_nets = [ipaddress.ip_network("::1/128")]
-user_cnt = 0
-for t in tokens:
-    net = ipaddress.ip_network(t, strict=False)
-    user_cnt += 1
-    if net.version == 4:
-        v4_nets.append(net)
-    else:
-        v6_nets.append(net)
-if user_cnt == 0:
-    raise SystemExit(1)
-v4 = [str(n) for n in ipaddress.collapse_addresses(v4_nets)]
-v6 = [str(n) for n in ipaddress.collapse_addresses(v6_nets)]
-lines = [
-    f"table inet res_guard_{port}",
-    f"delete table inet res_guard_{port}",
-    f"table inet res_guard_{port} {{",
-    f"    set trusted_relays_v4 {{ type ipv4_addr; flags interval; elements = {{ {', '.join(v4)} }}; }}",
-    f"    set trusted_relays_v6 {{ type ipv6_addr; flags interval; elements = {{ {', '.join(v6)} }}; }}",
-    "    chain input {",
-    "        type filter hook input priority filter; policy accept;",
-    '        iifname "lo" accept',
-    "        ct state established,related accept",
-    f"        tcp dport {port} ip saddr @trusted_relays_v4 accept",
-    f"        udp dport {port} ip saddr @trusted_relays_v4 accept",
-    f"        tcp dport {port} ip6 saddr @trusted_relays_v6 accept",
-    f"        udp dport {port} ip6 saddr @trusted_relays_v6 accept",
-    f"        tcp dport {port} drop",
-    f"        udp dport {port} drop",
-    "    }",
-    "}",
-]
-open(f"/etc/nftables.d/res-guard-{port}.nft", "w", encoding="utf-8").write("\n".join(lines) + "\n")
-NFTPY
-    then
-        RES_TBL="res_guard_${LISTEN_PORT}"
-        RES_NFT="/etc/nftables.d/res-guard-${LISTEN_PORT}.nft"
-        RES_SVC="res-guard-${LISTEN_PORT}.service"
-        if nft -f "$RES_NFT"; then
-            cat << EOF > "/etc/systemd/system/${RES_SVC}"
-[Unit]
-Description=Residential Landing Port ${LISTEN_PORT} Whitelist
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f ${RES_NFT}
-ExecStop=/usr/sbin/nft delete table inet ${RES_TBL}
-
-[Install]
-WantedBy=multi-user.target
-EOF
-            systemctl daemon-reload && systemctl enable --now "${RES_SVC}" >/dev/null 2>&1 || true
-            echo "  [OK] 家宽端口 ${LISTEN_PORT} 独立白名单已生效并配置开机自启 (${RES_SVC})"
-        else
-            echo "  [错误] nftables 家宽白名单加载失败！已中止以免无白名单暴露端口，请检查内核 nftables 支持。" >&2
-            exit 1
-        fi
-    else
-        echo "  [错误] 白名单 IP (${RES_WHITELIST_IP}) 含非法地址，已中止部署以防无白名单暴露端口！" >&2
-        exit 1
-    fi
-elif [ "$MODE" = "1" ] && [ "$REALITY_SUBMODE" = "3" ]; then
-    systemctl disable --now "res-guard-${LISTEN_PORT}.service" >/dev/null 2>&1 || true
-    nft delete table inet "res_guard_${LISTEN_PORT}" >/dev/null 2>&1 || true
-    rm -f "/etc/nftables.d/res-guard-${LISTEN_PORT}.nft" "/etc/systemd/system/res-guard-${LISTEN_PORT}.service"
-    systemctl daemon-reload >/dev/null 2>&1 || true
-fi
 
 # 方案 3：部署 Hysteria 2 + 20000-50000 端口跳跃
 HY2_LINK=""
