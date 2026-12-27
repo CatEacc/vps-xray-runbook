@@ -336,7 +336,7 @@ ENABLE_RELAY="n"
 RES_IP=""
 RES_PORT=""
 RES_SS_PASS=""
-RES_WHITELIST_IP="${RES_WHITELIST_IP:-}"
+RES_WHITELIST_IP="${RES_WHITELIST_IP:-${WHITELIST_IP:-}}"
 
 verify_reality_sni() {
     local target_sni="$1"
@@ -2091,7 +2091,7 @@ fi
 if [ -s /etc/x-ui/x-ui.db ]; then
     cp -a /etc/x-ui/x-ui.db "/etc/x-ui/x-ui.db.bak.$(date +%s)"
     # shellcheck disable=SC2012
-    ls -1t /etc/x-ui/x-ui.db.bak.* 2>/dev/null | tail -n +6 | xargs -r rm -f
+    ls -1 /etc/x-ui/x-ui.db.bak.* 2>/dev/null | sort -r | tail -n +6 | xargs -r rm -f
 fi
 install -m 600 /dev/null /tmp/setup_result.txt
 XRAY_BUF=$([ "${MEM_MB:-1000}" -le 700 ] && echo 32 || echo 64) \

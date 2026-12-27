@@ -10,7 +10,8 @@ export PYTHONUTF8=1
 export PYTHONIOENCODING=utf-8
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 SCRIPT_TMPDIR=$(mktemp -d /tmp/xray-pure.XXXXXX)
-trap 'rm -rf /tmp/pure_result.txt "${SCRIPT_TMPDIR:-}"' EXIT
+PURE_RESULT_FILE="${SCRIPT_TMPDIR}/pure_result.txt"
+trap 'rm -rf "${SCRIPT_TMPDIR:-}"' EXIT
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "[错误] 请使用 root 权限运行本脚本 (sudo bash pure.sh)"
@@ -349,7 +350,7 @@ ENABLE_RELAY="n"
 RES_IP=""
 RES_PORT=""
 RES_SS_PASS=""
-RES_WHITELIST_IP=""
+RES_WHITELIST_IP="${RES_WHITELIST_IP:-${WHITELIST_IP:-}}"
 
 verify_reality_sni() {
     local target_sni="$1"
@@ -802,7 +803,7 @@ case "$MODE" in
             if [ "$SUBMODE" = "3" ]; then
                 RAND_PORT=$(shuf -i 50001-60000 -n 1 2>/dev/null || echo 54321)
                 LISTEN_PORT=$(validate_port "${PORT:-$RAND_PORT}" "$RAND_PORT")
-                RES_WHITELIST_IP="${WHITELIST_IP:-}"
+                RES_WHITELIST_IP="${WHITELIST_IP:-${RES_WHITELIST_IP:-}}"
             elif [ "$SUBMODE" = "4" ]; then
                 LISTEN_PORT=$(validate_port "${PORT:-443}" 443)
                 VLESS_ENC_AUTH="${VLESS_ENC_AUTH:-x25519}"
@@ -1795,12 +1796,12 @@ elif [ "$MODE" = "1" ] && [ "$SUBMODE" = "3" ]; then
     [ "$IS_SYSTEMD" = "1" ] && systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
-install -m 600 /dev/null /tmp/pure_result.txt
+install -m 600 /dev/null "$PURE_RESULT_FILE"
 MODE="$MODE" SUBMODE="$SUBMODE" LISTEN_PORT="$LISTEN_PORT" REALITY_SNI="$REALITY_SNI" REALITY_SELF_STEAL="$REALITY_SELF_STEAL" \
 ENABLE_MLDSA65="$ENABLE_MLDSA65" ENABLE_ANTISTEAL="${ENABLE_ANTISTEAL:-n}" VLESS_ENC_AUTH="${VLESS_ENC_AUTH:-x25519}" CF_DOMAIN="$CF_DOMAIN" ENABLE_RELAY="$ENABLE_RELAY" \
 RES_PROTO="${RES_PROTO:-ss}" RES_IP="$RES_IP" RES_PORT="$RES_PORT" RES_USER="${RES_USER:-}" RES_SS_PASS="$RES_SS_PASS" XRAY_BUF="$XRAY_BUF" \
 NODE_PREFIX="${NODE_PREFIX:-}" CLIENT_COUNT="${CLIENT_COUNT:-1}" CLIENT_REMARKS="${CLIENT_REMARKS:-}" \
-SERVER_IP="$SERVER_IP" XRAY_BIN="$XRAY_BIN" XRAY_CFG="$XRAY_CFG" python3 - << 'GENPY' > /tmp/pure_result.txt
+SERVER_IP="$SERVER_IP" XRAY_BIN="$XRAY_BIN" XRAY_CFG="$XRAY_CFG" python3 - << 'GENPY' > "$PURE_RESULT_FILE"
 import os, sys, json, uuid, secrets, subprocess, urllib.parse, base64, re
 os.umask(0o077)
 
@@ -2211,7 +2212,14 @@ os.chmod(tmp_cfg, 0o600)
 import sys
 subprocess.check_call([xray_bin, "run", "-test", "-config", tmp_cfg], stdout=sys.stderr)
 if os.path.exists(cfg_path):
-    os.replace(cfg_path, cfg_path + ".bak")
+    import glob, time
+    os.replace(cfg_path, f"{cfg_path}.bak.{int(time.time())}")
+    baks = sorted(glob.glob(f"{cfg_path}.bak.*"), reverse=True)
+    for old_bak in baks[5:]:
+        try:
+            os.remove(old_bak)
+        except OSError:
+            pass
 os.replace(tmp_cfg, cfg_path)
 with open(meta_path, "w", encoding="utf-8") as f:
     json.dump(meta, f, indent=2, ensure_ascii=False)
@@ -2244,18 +2252,18 @@ else
     fi
 fi
 echo "  配置文件路径: ${XRAY_CFG}（随时可直接手改 JSON）"
-if [ -f /tmp/pure_result.txt ]; then
-    SHARE_URL=$(grep "^SHARE_LINK=" /tmp/pure_result.txt | cut -d'=' -f2- || true)
-    if grep -q "^RESULT_TYPE=RESIDENTIAL_SS" /tmp/pure_result.txt; then
+if [ -f "$PURE_RESULT_FILE" ]; then
+    SHARE_URL=$(grep "^SHARE_LINK=" "$PURE_RESULT_FILE" | cut -d'=' -f2- || true)
+    if grep -q "^RESULT_TYPE=RESIDENTIAL_SS" "$PURE_RESULT_FILE"; then
         echo "------------------------------------------------------------------"
         echo "  【家宽落地 SS-2022 中转凭据】（请复制到前置优化机脚本中）："
-        grep -E "^SS_(IP|PORT|PASS)=" /tmp/pure_result.txt | sed 's/^/  /'
+        grep -E "^SS_(IP|PORT|PASS)=" "$PURE_RESULT_FILE" | sed 's/^/  /'
         [ -n "$SHARE_URL" ] && echo "  分享链接: ${SHARE_URL}"
-    elif grep -q "^SHARE_LINK_ITEM=" /tmp/pure_result.txt || [ -n "$SHARE_URL" ]; then
+    elif grep -q "^SHARE_LINK_ITEM=" "$PURE_RESULT_FILE" || [ -n "$SHARE_URL" ]; then
         echo "------------------------------------------------------------------"
-        LINK_COUNT=$(grep -c "^SHARE_LINK_ITEM=" /tmp/pure_result.txt 2>/dev/null || echo 0)
+        LINK_COUNT=$(grep -c "^SHARE_LINK_ITEM=" "$PURE_RESULT_FILE" 2>/dev/null || echo 0)
         if [ "$LINK_COUNT" -le 1 ]; then
-            [ -z "$SHARE_URL" ] && SHARE_URL=$(grep "^SHARE_LINK_ITEM=" /tmp/pure_result.txt | head -n 1 | cut -f2- || true)
+            [ -z "$SHARE_URL" ] && SHARE_URL=$(grep "^SHARE_LINK_ITEM=" "$PURE_RESULT_FILE" | head -n 1 | cut -f2- || true)
             printf "  ${GREEN}【客户端导入链接】${R}${DIM}（请先关掉客户端顶部总开关再测速！）：${R}\n"
             printf "  ${WHITE}%s${R}\n" "${SHARE_URL}"
             if command -v qrencode >/dev/null 2>&1 && [ -n "$SHARE_URL" ]; then
@@ -2298,24 +2306,24 @@ if [ -f /tmp/pure_result.txt ]; then
                     _opt_url="$(printf '%s' "$_url" | sed -E "s|@[^:]+:|@${CF_OPT_HOST}:|")-CF%E4%BC%98%E9%80%89"
                     printf "  ${GREEN}[%d-CF优选] %s${R}\n" "$IDX_L" "$_opt_url"
                 fi
-            done < <(grep "^SHARE_LINK_ITEM=" /tmp/pure_result.txt)
+            done < <(grep "^SHARE_LINK_ITEM=" "$PURE_RESULT_FILE")
         fi
     fi
-    if grep -q "^CLASH_YAML_ITEM=" /tmp/pure_result.txt; then
+    if grep -q "^CLASH_YAML_ITEM=" "$PURE_RESULT_FILE"; then
         printf "\n  ${CYAN}【Clash / Mihomo 节点配置（直接复制贴入 proxies，可搭配 vps-clash-runbook 零泄露分流）】：${R}\n"
         while IFS=$'\t' read -r _cem _cy; do
             [ -z "$_cy" ] && continue
             printf "  ${WHITE}%s${R}\n" "$_cy"
-        done < <(grep "^CLASH_YAML_ITEM=" /tmp/pure_result.txt)
+        done < <(grep "^CLASH_YAML_ITEM=" "$PURE_RESULT_FILE")
     fi
-    if grep -q "^LOON_ITEM=" /tmp/pure_result.txt; then
+    if grep -q "^LOON_ITEM=" "$PURE_RESULT_FILE"; then
         printf "\n  ${CYAN}【Loon 原生节点配置（已适配 Xray v26 REALITY，直接贴入 [Proxy]）】：${R}\n"
         while IFS=$'\t' read -r _lem _ly; do
             [ -z "$_ly" ] && continue
             printf "  ${WHITE}%s${R}\n" "$_ly"
-        done < <(grep "^LOON_ITEM=" /tmp/pure_result.txt)
+        done < <(grep "^LOON_ITEM=" "$PURE_RESULT_FILE")
     fi
-    rm -f /tmp/pure_result.txt
+    rm -f "$PURE_RESULT_FILE"
 fi
 if [ "$MODE" = "2" ]; then
     echo "------------------------------------------------------------------"
