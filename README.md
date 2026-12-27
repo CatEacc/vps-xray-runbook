@@ -49,7 +49,7 @@ npx skills add CatEacc/vps-xray-runbook
 - **双路线全覆盖**：25MB 纯 JSON 无面板版与 3x-ui 可视化面板版按需二选一，100% 明文 Shell + Python 可审计。
 - **主流防封协议一站齐**：一键部署 `VLESS-REALITY (Vision/XHTTP)`、`VLESS Encryption` 后量子零 TLS、`Shadowsocks 2022`、`Hysteria 2`（端口跳跃）与 `CF CDN` 四段企业 IP 优选。
 - **内置 48 站非 CF 优选 SNI**：9 大地区自动测速 + 四重复检，拒绝偷国内 CDN 与 Cloudflare 域名，支持偷自有域名回落。
-- **生产级安全底线**：面板默认锁死 `127.0.0.1`、双层封禁出站 `TCP 25`、默认拦截 BT、按物理内存分档 `BBR + fq` 防 OOM。
+- **默认安全与防 OOM**：面板默认锁死 `127.0.0.1`，双层封禁出站 `TCP 25` 并拦截 BT，按物理内存分档配置 `BBR + fq`。
 - **救砖与链式分流**：内置被墙机 `Argo` 救活、`WARP` 免费解锁、同端口 1-50 多用户住宅代理分流与自有域名 HTTPS 订阅。
 - **全端交付与 AI 代配**：装完直接输出通用链接 / 二维码 / Clash YAML / Loon 配置，原生支持 `Claude Code` / `Codex` AI Agent Skill 一句话部署。
 

@@ -23,9 +23,9 @@
   <a href="https://cateacc.github.io/"><b>Portal</b></a>
 </p>
 
-<p><strong>No exposed panel. No Cloudflare SNI. Production-ready in 15s.</strong></p>
+<p><strong>Panel locked to <code>127.0.0.1</code>, audited non-Cloudflare SNI, ready to run in about 15 seconds.</strong></p>
 
-<sub><b>Production-grade Xray-core & 3x-ui one-click deployment scripts</b> — includes <code>setup.sh</code> (3x-ui web panel) and <code>pure.sh</code> (panel-free raw JSON, Debian/Ubuntu & Alpine OpenRC), with VLESS REALITY Vision, VLESS Encryption (ML-KEM-768 / X25519), XHTTP + Cloudflare CDN, Hysteria2 (<code>pinSHA256</code> + port hopping), multi-user residential relay routing, and default outbound TCP 25 blocking.</sub>
+<sub><b>One-click deployment scripts for Xray-core & 3x-ui</b> — includes <code>setup.sh</code> (3x-ui web panel) and <code>pure.sh</code> (panel-free raw JSON, Debian/Ubuntu & Alpine OpenRC), with VLESS REALITY Vision, VLESS Encryption (ML-KEM-768 / X25519), XHTTP + Cloudflare CDN, Hysteria2 (<code>pinSHA256</code> + port hopping), multi-user residential relay routing, and default outbound TCP 25 blocking.</sub>
 
 <br /><br />
 
@@ -76,7 +76,7 @@ npx skills add CatEacc/vps-xray-runbook
 
 ---
 
-## Production Security Defaults
+## Security Defaults
 
 1. **Dual-Layer Outbound TCP 25 (SMTP) Block**: Automatically blocks outbound port 25 via persistent `nftables` (`smtp-guard.service`) AND Xray routing rules to prevent spam-triggered VPS suspensions, while keeping encrypted mail ports (`465`, `587`, `993`) open.
 2. **No `allowInsecure` (Xray v26+ Ready)**: Self-signed Hysteria2 and TLS nodes automatically compute and embed SHA-256 certificate pinning (`pcs` / `pinSHA256`) instead of deprecated insecure flags.
