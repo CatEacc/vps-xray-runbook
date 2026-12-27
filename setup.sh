@@ -2,7 +2,7 @@
 # ==============================================================================
 # 生产级 VPS 一键部署与调优脚本 (CatEacc/vps-xray-runbook)
 # 适用系统: Debian 11/12/13, Ubuntu 20.04/22.04/24.04 (AMD64 / ARM64)
-# 核心版本: 3x-ui v3.12.0 | Xray-core v26.11.9 | Hysteria 2 (Latest)
+# 核心版本: 3x-ui v3.13.0 | Xray-core v26.12.22 | Hysteria 2 (Latest)
 # 八大模式:
 #   1) VLESS + REALITY (XHTTP / Vision，回车默认 443，内置一键家宽落地/一键中转)
 #   2) Cloudflare CDN 优选 (VLESS + XHTTP + TLS，回车默认 2053)
@@ -30,9 +30,9 @@ cleanup_on_exit() {
 }
 trap cleanup_on_exit EXIT
 
-XUI_VERSION="v3.12.0"
-XRAY_VERSION="v26.11.9"
-XRAY_VER_NUM="26.11.9"
+XUI_VERSION="v3.13.0"
+XRAY_VERSION="v26.12.22"
+XRAY_VER_NUM="26.12.22"
 
 if [ "$(id -u)" != "0" ]; then
     echo "[错误] 必须以 root 用户运行此脚本！请先执行 sudo -i"
@@ -75,7 +75,7 @@ DIM="${ESC}[38;5;245m"
 NC="${R}"
 
 SCRIPT_VER=$(curl -fsSm 2 https://api.github.com/repos/CatEacc/vps-xray-runbook/releases/latest 2>/dev/null | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n 1 | cut -d'"' -f4 || true)
-SCRIPT_VER="${SCRIPT_VER:-v1.4.0}"
+SCRIPT_VER="${SCRIPT_VER:-v1.5.0}"
 
 print_cateacc_logo() {
     awk -v stops="0,245,212;0,187,249;155,93,229;241,91,181;255,94,91;255,159,28" -v esc="$ESC" -v rs="$R" -v bd="$B" '
@@ -1839,7 +1839,7 @@ if [ "$MODE" = "4" ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 阶段二：安装 3x-ui v3.12.0 + 锁定 Xray v26.11.9 + 模板安全加固
+# 阶段二：安装 3x-ui v3.13.0 + 锁定 Xray v26.12.22 + 模板安全加固
 # ------------------------------------------------------------------------------
 echo "[4/5] 安装 3x-ui ${XUI_VERSION} 并锁定 Xray ${XRAY_VERSION}..."
 

@@ -6,8 +6,8 @@
 
 [![Release](https://img.shields.io/github/v/release/CatEacc/vps-xray-runbook?style=flat-square&color=10b981&label=Release)](https://github.com/CatEacc/vps-xray-runbook/releases)
 [![Stars](https://img.shields.io/github/stars/CatEacc/vps-xray-runbook?style=flat-square&color=06b6d4&label=Stars)](https://github.com/CatEacc/vps-xray-runbook/stargazers)
-[![Xray-core](https://img.shields.io/badge/Xray--core-v26.11.9-3b82f6?style=flat-square)](https://github.com/XTLS/Xray-core/releases)
-[![3x-ui](https://img.shields.io/badge/3x--ui-v3.12.0-10b981?style=flat-square)](https://github.com/MHSanaei/3x-ui/releases)
+[![Xray-core](https://img.shields.io/badge/Xray--core-v26.12.22-3b82f6?style=flat-square)](https://github.com/XTLS/Xray-core/releases)
+[![3x-ui](https://img.shields.io/badge/3x--ui-v3.13.0-10b981?style=flat-square)](https://github.com/MHSanaei/3x-ui/releases)
 [![CI Check](https://img.shields.io/github/actions/workflow/status/CatEacc/vps-xray-runbook/ci.yml?style=flat-square&label=CI)](https://github.com/CatEacc/vps-xray-runbook/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
@@ -64,7 +64,7 @@ npx skills add CatEacc/vps-xray-runbook
 | Параметр | `setup.sh` (панель 3x-ui) | `pure.sh` (чистый JSON) |
 | :--- | :--- | :--- |
 | **ОС** | Debian 11/12/13, Ubuntu 20.04/22.04/24.04 | Debian, Ubuntu, Alpine Linux (OpenRC) |
-| **Стек** | Xray-core v26.11.9 + 3x-ui v3.12.0 | Только Xray-core v26.11.9 |
+| **Стек** | Xray-core v26.12.22 + 3x-ui v3.13.0 | Только Xray-core v26.12.22 |
 | **Протоколы** | VLESS REALITY Vision, XHTTP (TLS/CDN), Hysteria 2 (`pinSHA256`) | VLESS REALITY Vision, VLESS Encryption (`ML-KEM-768`), XHTTP + CF CDN, Hysteria 2 |
 | **Мульти-юзер и релей** | 1-50 клиентов на одном порту; выборочный SOCKS5/HTTP релей | 1-50 клиентов на одном порту; точечная маршрутизация по пользователям |
 | **Выбор SNI** | Проверенный пул из 48 низколатентных SNI без Cloudflare/CloudFront | Тот же пул из 48 Non-CF SNI + замер RTT с вашего VPS |

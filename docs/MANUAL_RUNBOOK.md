@@ -307,19 +307,19 @@ systemctl daemon-reload
 
 ---
 
-## 阶段二：3x-ui（v3.12.0）部署与 Xray 最新内核（v26.11.9）锁定
+## 阶段二：3x-ui（v3.13.0）部署与 Xray 最新内核（v26.12.22）锁定
 
-> **为何升级至 Xray v26.11.9**：
-> - **`v26.10.21`**：移除被破解的印度问题中间证书对应根证书，以 Go 1.27.3 编译过滤；
-> - **`v26.10.31`**：针对 Linux 内核 IPv4 MPTCP 漏洞默认关闭 MPTCP，与阶段一 `net.mptcp.enabled = 0` 形成双保险；
-> - **`v26.11.9`**：默认 uTLS 指纹升级至 **Chrome 155+**，并包含最新 XHTTP / XDRIVE 优化。
+> **为何升级至 Xray v26.12.22 + 3x-ui v3.13.0**：
+> - **`v26.10.21` / `v26.10.31`**：移除问题中间证书对应根证书，并默认关闭 MPTCP 防护 Linux IPv4 MPTCP 攻击面；
+> - **`v26.11.9`**：默认 uTLS 指纹升级至 **Chrome 155+**；
+> - **`v26.12.22` + `3x-ui v3.13.0`**：移除旧版 Shadowsocks / SOCKS / HTTP 出站 `servers` 数组写法（统一扁平格式），并修复 `3x-ui v3.12.0` 重启死锁（支持先测新配置再停旧内核、失败自动回滚）。
 
-### 3. 一键安装 3x-ui v3.12.0 并锁定 Xray v26.11.9
+### 3. 一键安装 3x-ui v3.13.0 并锁定 Xray v26.12.22
 ```bash
-# 1. 安装 3x-ui v3.12.0
-bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh) v3.12.0
+# 1. 安装 3x-ui v3.13.0
+bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/v3.13.0/install.sh) v3.13.0
 
-# 2. 锁定 Xray v26.11.9（按架构下载，先校验 version 再原子替换并同步 geoip/geosite）
+# 2. 锁定 Xray v26.12.22（按架构下载，先校验 SHA256 与 version 再原子替换并同步 geoip/geosite）
 systemctl stop x-ui
 rm -f /usr/local/x-ui/bin/*.bak
 ARCH=$(uname -m)
@@ -329,7 +329,7 @@ else
     XRAY_ARCH="arm64-v8a"; XRAY_BIN="/usr/local/x-ui/bin/xray-linux-arm64"
 fi
 mkdir -p /tmp/xray-install
-XRAY_ZIP_URL="https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-${XRAY_ARCH}.zip"
+XRAY_ZIP_URL="https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-${XRAY_ARCH}.zip"
 curl -fsSL -o /tmp/xray-install/xray.zip "$XRAY_ZIP_URL" || exit 1
 if command -v sha256sum >/dev/null 2>&1 && curl -fsSL -o /tmp/xray-install/xray.zip.dgst "${XRAY_ZIP_URL}.dgst"; then
     EXPECTED_SHA=$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' /tmp/xray-install/xray.zip.dgst | tr -d '\r\n ')
@@ -338,7 +338,7 @@ if command -v sha256sum >/dev/null 2>&1 && curl -fsSL -o /tmp/xray-install/xray.
 fi
 python3 -m zipfile -e /tmp/xray-install/xray.zip /tmp/xray-install/ || exit 1
 chmod +x /tmp/xray-install/xray
-/tmp/xray-install/xray version | grep -q "26.11.9" || { echo "Xray 版本校验失败" >&2; exit 1; }
+/tmp/xray-install/xray version | grep -q "26.12.22" || { echo "Xray 版本校验失败" >&2; exit 1; }
 cp -f /tmp/xray-install/xray "${XRAY_BIN}.new" && chmod +x "${XRAY_BIN}.new" && mv -f "${XRAY_BIN}.new" "$XRAY_BIN"
 cp -f /tmp/xray-install/geoip.dat /usr/local/x-ui/bin/geoip.dat 2>/dev/null || true
 cp -f /tmp/xray-install/geosite.dat /usr/local/x-ui/bin/geosite.dat 2>/dev/null || true

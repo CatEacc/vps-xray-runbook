@@ -64,9 +64,9 @@ jobs:
           sudo bash setup.sh sni www.gentoo.org
           sudo bash pure.sh sni www.gentoo.org
 
-      - name: Validate config.example.json with official Xray-core v26.11.9
+      - name: Validate config.example.json with official Xray-core v26.12.22
         run: |
-          curl -fsSL -o /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip"
+          curl -fsSL -o /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-64.zip"
           python3 -m zipfile -e /tmp/xray.zip /tmp/xray-ci/
           chmod +x /tmp/xray-ci/xray
           python3 - << 'PY'
@@ -77,7 +77,7 @@ jobs:
           c["inbounds"][0]["streamSettings"]["realitySettings"]["privateKey"] = priv
           open("/tmp/test_cfg.json", "w", encoding="utf-8").write(json.dumps(c))
           subprocess.check_call(["/tmp/xray-ci/xray", "run", "-test", "-config", "/tmp/test_cfg.json"])
-          print("config.example.json passed Xray-core v26.11.9 run -test")
+          print("config.example.json passed Xray-core v26.12.22 run -test")
           PY
 
       - name: End-to-end & property regression tests (GENPY + port-reuse + special remarks)
