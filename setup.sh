@@ -1050,7 +1050,7 @@ case "$MODE" in
         fi
         if [ -f "${BACKUP_DIR}/swap_created_by_script" ] && [ -f /swapfile ]; then
             swapoff /swapfile 2>/dev/null || true
-            safe_sed_i '\|/swapfile|d' /etc/fstab
+            safe_sed_i '\|^[[:space:]]*/swapfile[[:space:]]|d' /etc/fstab
             rm -f /swapfile "${BACKUP_DIR}/swap_created_by_script"
         fi
         echo "  [完成] 已恢复系统底层调优原厂快照 (拥塞控制: $(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo N/A))"
