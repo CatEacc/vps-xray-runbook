@@ -19,6 +19,10 @@ WP_BIN="/usr/local/bin/wireproxy"
 WGCF_BIN="/usr/local/bin/wgcf"
 SERVICE_FILE="/etc/systemd/system/cateacc-warp.service"
 SOCKS_PORT="${WARP_PORT:-40000}"
+if [[ ! "$SOCKS_PORT" =~ ^[0-9]+$ ]] || [ "$SOCKS_PORT" -lt 1 ] || [ "$SOCKS_PORT" -gt 65535 ]; then
+    echo "[错误] WARP_PORT 端口非法: ${SOCKS_PORT}（仅支持 1-65535）" >&2
+    exit 1
+fi
 
 if [ -t 1 ]; then
     R=$'\033[0m'; WHITE=$'\033[1;37m'; DIM=$'\033[2;37m'
@@ -44,17 +48,19 @@ detect_arch() {
 }
 
 install_bins() {
-    local arch
+    local arch dl_dir
     arch=$(detect_arch)
-    mkdir -p /tmp/cateacc-warp-dl "$WARP_DIR"
+    dl_dir=$(mktemp -d /tmp/cateacc-warp.XXXXXX)
+    trap 'rm -rf "${dl_dir:-}"' RETURN
+    mkdir -p "$WARP_DIR"
 
     if [ ! -x "$WP_BIN" ]; then
         printf "  ${SKY}-> 正在下载官方 wireproxy (%s)...${R}\n" "$arch"
         local wp_tag
         wp_tag=$(curl -fsSm 10 https://api.github.com/repos/whyvl/wireproxy/releases/latest | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n 1 | cut -d'"' -f4 || echo "v1.0.9")
-        curl -fsSL -o /tmp/cateacc-warp-dl/wp.tar.gz "https://github.com/whyvl/wireproxy/releases/download/${wp_tag}/wireproxy_linux_${arch}.tar.gz"
-        tar -xzf /tmp/cateacc-warp-dl/wp.tar.gz -C /tmp/cateacc-warp-dl
-        install -m 755 /tmp/cateacc-warp-dl/wireproxy "${WP_BIN}.new" && mv -f "${WP_BIN}.new" "$WP_BIN"
+        curl -fsSL -o "${dl_dir}/wp.tar.gz" "https://github.com/whyvl/wireproxy/releases/download/${wp_tag}/wireproxy_linux_${arch}.tar.gz"
+        tar -xzf "${dl_dir}/wp.tar.gz" -C "$dl_dir"
+        install -m 755 "${dl_dir}/wireproxy" "${WP_BIN}.new" && mv -f "${WP_BIN}.new" "$WP_BIN"
     fi
 
     if [ ! -x "$WGCF_BIN" ]; then
@@ -65,8 +71,6 @@ install_bins() {
         curl -fsSL -o "${WGCF_BIN}.new" "https://github.com/ViRb3/wgcf/releases/download/${wgcf_tag}/wgcf_${wgcf_ver}_linux_${arch}"
         chmod 755 "${WGCF_BIN}.new" && mv -f "${WGCF_BIN}.new" "$WGCF_BIN"
     fi
-
-    rm -rf /tmp/cateacc-warp-dl
 }
 
 enable_warp() {
@@ -147,7 +151,7 @@ EOF
   {
     "tag": "warp-out",
     "protocol": "socks",
-    "settings": { "servers": [{ "address": "127.0.0.1", "port": ${SOCKS_PORT} }] }
+    "settings": { "address": "127.0.0.1", "port": ${SOCKS_PORT} }
   }
 EOF
     printf "  ${CYAN}【sing-box 出站配置参考】${R}\n"
