@@ -1,8 +1,17 @@
-# 介绍
+# vps-xray-runbook
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![English](https://img.shields.io/badge/Docs-English-blue)](docs/README_EN.md)
+[![Russian](https://img.shields.io/badge/Docs-%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9-blue)](docs/README_RU.md)
+[![Website](https://img.shields.io/badge/Website-cateacc.github.io-blue)](https://cateacc.github.io/)
+[![Telegram Channel](https://img.shields.io/badge/Telegram-Channel-blue)](https://t.me/CatCryptoMaster)
+[![Telegram Group](https://img.shields.io/badge/Telegram-Group-blue)](https://t.me/loorigroup)
 
 买完海外 VPS 后，把下面命令粘进 SSH 终端跑一遍，就能一键搭好自己的独享高速节点。
 
 提供两条路线：**无面板纯原生版（`pure.sh`，常驻 ~25MB，新手首选）** 与 **3x-ui 网页面板版（`setup.sh`，默认锁死 `127.0.0.1` 仅 SSH 隧道访问）**。
+
+> **环境要求**：`pure.sh` 支持 Debian / Ubuntu / Alpine，`setup.sh` 支持 Debian / Ubuntu；均需 `root` 权限，支持 `amd64` / `arm64` 架构。
 
 ![Xray & 3x-ui 交互菜单实拍](docs/xray_menu.png)
 
@@ -59,6 +68,7 @@ npx skills add CatEacc/vps-xray-runbook
 - **底层手动运维手册**：[完整架构原理与生产排障手册](docs/MANUAL_RUNBOOK.md)（SQLite WAL / 后量子 / 四端防漏排障）
 - **30 秒四端极速上手页**：[自动识别 Win / Mac / iPhone / Android 照红框点](https://cateacc.github.io/start.html)
 - **在线工具与实时看板**：[100 分网络防泄漏在线自检](https://cateacc.github.io/check.html) · [48 站非 CF 优选 SNI 看板](SNI_STATUS.md) · [开源总门户](https://cateacc.github.io/)
+- **姊妹仓库（256M 小鸡极致轻量）**：[vps-singbox-runbook（sing-box v1.14+ 无面板一键脚本）](https://github.com/CatEacc/vps-singbox-runbook)
 - **多语言文档**：[English](docs/README_EN.md) · [Русский](docs/README_RU.md)
 - **原生双 ISP 家宽**：美国 ATT / Verizon / 台湾 HiNet 合租或独享按需定制，私信看实测与报价 https://t.me/yuanshenSHBot
 
@@ -79,7 +89,10 @@ npx skills add CatEacc/vps-xray-runbook
 
 AI Agent Skill:
   npx skills add CatEacc/vps-xray-runbook
-
-反馈问题: https://github.com/CatEacc/vps-xray-runbook/issues
-频道 / 群: https://t.me/CatCryptoMaster · https://t.me/loorigroup
 ```
+
+# 社区与许可
+
+- **问题反馈**：[提交 GitHub Issue](https://github.com/CatEacc/vps-xray-runbook/issues)
+- **Telegram**：[公告频道](https://t.me/CatCryptoMaster) · [交流群组](https://t.me/loorigroup)
+- **开源协议**：本项目基于 [MIT License](LICENSE) 开源。
