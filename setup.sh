@@ -1029,13 +1029,11 @@ case "$MODE" in
             done < "${BACKUP_DIR}/sysctl_orig.conf"
         fi
         sysctl --system >/dev/null 2>&1 || true
+        rm -f /etc/systemd/journald.conf.d/99-vps-limit.conf
         if [ -f "${BACKUP_DIR}/journald.conf.bak" ]; then
             cp -a "${BACKUP_DIR}/journald.conf.bak" /etc/systemd/journald.conf
-            systemctl restart systemd-journald 2>/dev/null || true
-        elif [ -f /etc/systemd/journald.conf ] && [ -f "${BACKUP_DIR}/snapshot.done" ]; then
-            rm -f /etc/systemd/journald.conf
-            systemctl restart systemd-journald 2>/dev/null || true
         fi
+        systemctl restart systemd-journald 2>/dev/null || true
         if [ -f "${BACKUP_DIR}/99-nofile.conf.bak" ]; then
             cp -a "${BACKUP_DIR}/99-nofile.conf.bak" /etc/security/limits.d/99-nofile.conf
         else
@@ -1500,7 +1498,6 @@ if [ ! -f "${BACKUP_DIR}/snapshot.done" ]; then
     (
         umask 077
         mkdir -p "$BACKUP_DIR"
-        [ -f /etc/systemd/journald.conf ] && cp -a /etc/systemd/journald.conf "${BACKUP_DIR}/journald.conf.bak"
         [ -f /etc/fail2ban/jail.local ] && cp -a /etc/fail2ban/jail.local "${BACKUP_DIR}/jail.local.bak"
         [ -f /etc/security/limits.d/99-nofile.conf ] && cp -a /etc/security/limits.d/99-nofile.conf "${BACKUP_DIR}/99-nofile.conf.bak"
         : > "${BACKUP_DIR}/sysctl_orig.conf"
@@ -1676,7 +1673,8 @@ elif [ "$MODE" = "2" ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
-cat << 'EOF' > /etc/systemd/journald.conf
+mkdir -p /etc/systemd/journald.conf.d
+cat << 'EOF' > /etc/systemd/journald.conf.d/99-vps-limit.conf
 [Journal]
 SystemMaxUse=50M
 SystemMaxFileSize=10M

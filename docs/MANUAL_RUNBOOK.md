@@ -105,8 +105,9 @@ WantedBy=multi-user.target
 EOF
 systemctl daemon-reload && systemctl enable --now smtp-guard.service 2>/dev/null || true
 
-# 4. 日志上限与内存映射收敛（防写爆小硬盘 + 杜绝 journald 映射百兆日志占用物理内存）
-cat << 'EOF' > /etc/systemd/journald.conf
+# 4. 日志上限与内存映射收敛（使用 drop-in 独立文件，不覆盖系统原厂 journald.conf）
+mkdir -p /etc/systemd/journald.conf.d
+cat << 'EOF' > /etc/systemd/journald.conf.d/99-vps-limit.conf
 [Journal]
 SystemMaxUse=50M
 SystemMaxFileSize=10M
@@ -132,6 +133,7 @@ cat << 'EOF' > /etc/logrotate.d/x-ui
 EOF
 
 # 4.5 关闭后台 apt-daily / unattended-upgrades 防 512M/1G 小鸡突发内存尖峰 OOM
+# 注意：关闭自动安全更新后，建议定期手动执行 apt update && apt upgrade 打安全补丁
 systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2>/dev/null || true
 apt-get clean >/dev/null 2>&1 || true
 
@@ -160,26 +162,33 @@ sed -i 's/^#*PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_con
 grep -q "^PubkeyAuthentication yes" /etc/ssh/sshd_config || echo "PubkeyAuthentication yes" >> /etc/ssh/sshd_config
 sshd -t 2>/dev/null && (systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || true)
 
-# 6.5 部署 Fail2ban 24小时+累犯翻倍拉黑（动态探测 SSH 端口 + aggressive 模式）
+# 6.5 部署 Fail2ban（动态探测 SSH 端口 + normal 模式 + 自动放行当前 SSH 来源 IP 防误锁）
 apt install -y fail2ban iptables nftables python3-systemd >/dev/null 2>&1 || true
 SSH_PORTS=$( (sshd -T 2>/dev/null || true) | awk '$1=="port"{print $2}' | paste -sd, - )
 SSH_PORTS="${SSH_PORTS:-22}"
+F2B_IGNOREIP="127.0.0.1/8 ::1"
+ADMIN_SSH_IP=$(printf "%s" "${SSH_CLIENT:-${SSH_CONNECTION:-}}" | awk '{print $1}')
+if printf "%s" "$ADMIN_SSH_IP" | grep -Eq '^[0-9a-fA-F:.]+$'; then
+    F2B_IGNOREIP="${F2B_IGNOREIP} ${ADMIN_SSH_IP}"
+fi
 cat << EOF > /etc/fail2ban/jail.local
 [DEFAULT]
-bantime = 86400
+ignoreip = $F2B_IGNOREIP
+bantime = 3600
 bantime.increment = true
 bantime.factor = 2
 bantime.maxtime = 2592000
 findtime = 600
-maxretry = 3
+maxretry = 5
 backend = systemd
 
 [sshd]
 enabled = true
 port = $SSH_PORTS
-mode = aggressive
+mode = normal
 EOF
 systemctl enable --now fail2ban && systemctl restart fail2ban
+[ -n "$ADMIN_SSH_IP" ] && fail2ban-client set sshd unbanip "$ADMIN_SSH_IP" >/dev/null 2>&1 || true
 truncate -s 0 /var/log/btmp 2>/dev/null || true
 rm -f /var/log/btmp.* 2>/dev/null || true
 ```
@@ -320,10 +329,16 @@ else
     XRAY_ARCH="arm64-v8a"; XRAY_BIN="/usr/local/x-ui/bin/xray-linux-arm64"
 fi
 mkdir -p /tmp/xray-install
-curl -fsSL -o /tmp/xray-install/xray.zip "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-${XRAY_ARCH}.zip"
-python3 -m zipfile -e /tmp/xray-install/xray.zip /tmp/xray-install/
+XRAY_ZIP_URL="https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-${XRAY_ARCH}.zip"
+curl -fsSL -o /tmp/xray-install/xray.zip "$XRAY_ZIP_URL" || exit 1
+if command -v sha256sum >/dev/null 2>&1 && curl -fsSL -o /tmp/xray-install/xray.zip.dgst "${XRAY_ZIP_URL}.dgst"; then
+    EXPECTED_SHA=$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' /tmp/xray-install/xray.zip.dgst | tr -d '\r\n ')
+    ACTUAL_SHA=$(sha256sum /tmp/xray-install/xray.zip | awk '{print $1}')
+    [ -n "$EXPECTED_SHA" ] && [ "$EXPECTED_SHA" = "$ACTUAL_SHA" ] || { echo "Xray SHA256 校验失败" >&2; exit 1; }
+fi
+python3 -m zipfile -e /tmp/xray-install/xray.zip /tmp/xray-install/ || exit 1
 chmod +x /tmp/xray-install/xray
-/tmp/xray-install/xray version | grep -q "26.11.9"
+/tmp/xray-install/xray version | grep -q "26.11.9" || { echo "Xray 版本校验失败" >&2; exit 1; }
 cp -f /tmp/xray-install/xray "${XRAY_BIN}.new" && chmod +x "${XRAY_BIN}.new" && mv -f "${XRAY_BIN}.new" "$XRAY_BIN"
 cp -f /tmp/xray-install/geoip.dat /usr/local/x-ui/bin/geoip.dat 2>/dev/null || true
 cp -f /tmp/xray-install/geosite.dat /usr/local/x-ui/bin/geosite.dat 2>/dev/null || true
@@ -337,8 +352,9 @@ if [ ! -f /etc/x-ui/panel_local.key ] || [ ! -f /etc/x-ui/panel_local.crt ]; the
 fi
 chmod 700 /etc/x-ui && chmod 600 /etc/x-ui/panel_local.key && chmod 644 /etc/x-ui/panel_local.crt
 
-# 4. 离线修改 x-ui.db（务必保持 x-ui 停止状态防锁竞争）：注入 connIdle、置顶防私网/BT/TCP 25/回国流量（前置 geosite:google 直连防误杀 Google Play）与面板锁死 127.0.0.1
+# 4. 离线修改 x-ui.db（务必保持 x-ui 停止状态防锁竞争，改前先备份）：注入 connIdle、置顶防私网/BT/TCP 25/回国流量与面板锁死 127.0.0.1
 systemctl stop x-ui
+[ -s /etc/x-ui/x-ui.db ] && cp -a /etc/x-ui/x-ui.db "/etc/x-ui/x-ui.db.bak.$(date +%s)"
 XRAY_BUF=$([ "$(LC_ALL=C free -m | awk '/^Mem:/ {print $2}')" -le 700 ] && echo 32 || echo 64) python3 - << 'EOF'
 import sqlite3, json, os
 
@@ -397,19 +413,23 @@ custom_rules = [
     and not (r.get('outboundTag') == 'blocked' and bool(r.get('ip')) and set(r['ip']) <= {'geoip:private', 'geoip:cn'} and not r.get('domain') and not r.get('port') and not r.get('network') and not r.get('protocol') and not r.get('inboundTag') and not r.get('user'))
     and not (r.get('outboundTag') == 'blocked' and r.get('protocol') == ['bittorrent'] and not r.get('ip') and not r.get('domain') and not r.get('port'))
     and not (r.get('outboundTag') == 'blocked' and str(r.get('port', '')) == '25' and not r.get('ip') and not r.get('domain') and not r.get('protocol'))
-    and not (r.get('outboundTag') == 'direct' and r.get('domain') == ['geosite:google'] and not r.get('ip') and not r.get('inboundTag') and not r.get('user'))
+    and not (r.get('outboundTag') == 'direct' and r.get('domain') in (['geosite:google'], ['domain:dl.google.com', 'domain:gvt1.com', 'domain:gvt2.com']) and not r.get('ip') and not r.get('inboundTag') and not r.get('user'))
 ]
 
-# IPOnDemand：命中 IP 规则时按需解析；非中转直连机在 geoip:cn 前置放行 geosite:google，防止 Google Play / gstatic Anycast 节点误命中 geoip:cn 卡下载
-cfg.setdefault('routing', {})['domainStrategy'] = 'IPOnDemand'
-cfg['routing']['rules'] = [
+# IPOnDemand：命中 IP 规则时按需解析；仅在非中转直连机上于 geoip:cn 前置放行 Google Play 下载域，避免中转机流量绕过家宽
+has_relay_rule = any(str(r.get('outboundTag', '')).startswith('out-res') for r in custom_rules)
+base_rules = [
     {'type': 'field', 'inboundTag': ['api'], 'outboundTag': 'api'},
     {'type': 'field', 'outboundTag': 'blocked', 'ip': ['geoip:private']},
     {'type': 'field', 'outboundTag': 'blocked', 'protocol': ['bittorrent']},
     {'type': 'field', 'outboundTag': 'blocked', 'port': '25'},
-    {'type': 'field', 'domain': ['geosite:google'], 'outboundTag': 'direct'},
-    {'type': 'field', 'outboundTag': 'blocked', 'ip': ['geoip:cn']},
-] + custom_rules
+]
+if not has_relay_rule:
+    base_rules.append({'type': 'field', 'domain': ['domain:dl.google.com', 'domain:gvt1.com', 'domain:gvt2.com'], 'outboundTag': 'direct'})
+base_rules.append({'type': 'field', 'outboundTag': 'blocked', 'ip': ['geoip:cn']})
+
+cfg.setdefault('routing', {})['domainStrategy'] = 'IPOnDemand'
+cfg['routing']['rules'] = base_rules + custom_rules
 
 for inb_id, sniff_raw, stream_raw in c.execute("SELECT id, sniffing, stream_settings FROM inbounds").fetchall():
     sn = json.loads(sniff_raw or '{}')
@@ -500,13 +520,14 @@ systemctl restart x-ui
 > 2. **为何境外服务端不建议封 `geosite:cn`**：v2fly `geosite:cn` 包含 `google@cn`（如 `dl.google.com`）与 `apple@cn`，封锁会导致 Google Play 卡“等待下载”。仅拦截 `ip: ["geoip:cn"]` + `domainStrategy: "IPOnDemand"` 即可在命中 IP 规则时按需解析拦截回国流量（注：`IPOnDemand` 会略微增加首次连接 DNS 解析开销，但可避免中转机被末尾 `inboundTag` 规则跳过 IP 拦截）。
 > 3. **防 `system_metrics.gob` 内存膨胀**：在 `x-ui.service.d/limits.conf` 中用 `ExecStartPre=-/bin/rm -f /etc/x-ui/system_metrics.gob` 原子清理折线图缓存（不影响 `x-ui.db` 流量账本）。
 > 4. **全入站 `sniffing.routeOnly: true`**：开启协议嗅探才能识别 BT 下载（保护住宅 IP 免受 DMCA 投诉），同时 `routeOnly: true` 保证不篡改目标 IP。
+> 5. **关于 `access: "none"` 与 `3x-ipl` IP 限制**：上方默认关闭 Xray 访问日志以减少磁盘写入；若在 3x-ui 面板中启用了依赖访问日志的客户端 IP 限制（`3xipl.log`），请按实际 3x-ui 版本实测是否触发，必要时将 `cfg['log']['access']` 改为面板要求的日志路径。
 
 ---
 
 ## 阶段三：三大主力协议配置规范（对齐 Project X 官方推荐）
 
 ### 方案 1：`VLESS + REALITY`（`XHTTP + REALITY` 或 `raw + REALITY + Vision`）
-* **定位**：无需自备域名与证书，消除服务端 TLS 指纹且免疫证书链攻击，纯 TCP/H2 免疫运营商 UDP QoS。
+* **定位**：无需自备域名与证书，复用真实目标站的 TLS 证书与握手特征，规避常见自签证书和主动探测风险；纯 TCP/H2 承载也可避开运营商 UDP QoS。
 * **严格对齐 `XTLS/REALITY` 官方规范**：
   1. **两种推荐组合（严禁裸跑 TLS-in-TLS）**：
      * **组合 A（全客户端兼容、低延迟）**：`network: "raw"` + `security: "reality"` + **`flow: "xtls-rprx-vision"`**（抹平 TLS-in-TLS 特征，v2rayN / Shadowrocket / Mihomo / sing-box 全支持）；
@@ -585,7 +606,9 @@ systemctl restart x-ui
      ```bash
      export DEBIAN_FRONTEND=noninteractive
      apt-get update -y && apt-get install -y ethtool nftables
-     /usr/sbin/ethtool -K eth0 gro off
+     DEFAULT_IF=$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}')
+     DEFAULT_IF=${DEFAULT_IF:-eth0}
+     /usr/sbin/ethtool -K "$DEFAULT_IF" gro off
 
      GUARDED_PORTS="30001, 54321"
      TRUSTED_RELAYS="127.0.0.0/8, 198.51.100.10, 203.0.113.20"
@@ -624,7 +647,7 @@ systemctl restart x-ui
      EOF
      /usr/sbin/nft -c -f /etc/nftables.d/att-guard.nft
 
-     cat << 'EOF' > /etc/systemd/system/att-net-guard.service
+     cat << EOF > /etc/systemd/system/att-net-guard.service
      [Unit]
      Description=AT&T Gateway State-Table Relief, GRO Off, and Relay Port Whitelist
      After=network-online.target
@@ -632,7 +655,7 @@ systemctl restart x-ui
      [Service]
      Type=oneshot
      RemainAfterExit=yes
-     ExecStart=-/usr/sbin/ethtool -K eth0 gro off
+     ExecStart=-/usr/sbin/ethtool -K $DEFAULT_IF gro off
      ExecStart=/usr/sbin/nft -f /etc/nftables.d/att-guard.nft
      ExecStop=/usr/sbin/nft delete table inet att_guard
      [Install]
@@ -666,7 +689,7 @@ systemctl restart x-ui
 
 ### 3. 5 秒健康验收命令
 ```bash
-systemctl is-active x-ui chrony && ss -tlnp | grep -E '443|2053|8443'
+systemctl is-active x-ui chrony && ss -tulnp | grep -E '443|2053|8443'
 ```
 
 ---

@@ -1327,7 +1327,8 @@ if grep -q "^/swapfile " /proc/swaps 2>/dev/null; then
 fi
 
 if [ "$IS_SYSTEMD" = "1" ]; then
-    cat << 'EOF' > /etc/systemd/journald.conf
+    mkdir -p /etc/systemd/journald.conf.d
+    cat << 'EOF' > /etc/systemd/journald.conf.d/99-vps-limit.conf
 [Journal]
 SystemMaxUse=50M
 SystemMaxFileSize=10M
