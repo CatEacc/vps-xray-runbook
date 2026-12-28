@@ -51,7 +51,7 @@ AUTO_YES=1 MODE=1 SUBMODE=2 PORT=443 bash <(curl -fsSL https://raw.githubusercon
 ```
 
 ### Вариант 3: Автоустановка через AI-агента (Claude Code / Codex / Cursor / Antigravity)
-Не хотите настраивать SSH вручную? Установите встроенный [`skills/cateacc-xray/SKILL.md`](skills/cateacc-xray/SKILL.md) одной командой или просто передайте ссылку на репозиторий вашему AI-агенту:
+Не хотите настраивать SSH вручную? Установите встроенный [`skills/cateacc-xray/SKILL.md`](../skills/cateacc-xray/SKILL.md) одной командой или просто передайте ссылку на репозиторий вашему AI-агенту:
 
 ```bash
 npx skills add CatEacc/vps-xray-runbook
@@ -77,7 +77,7 @@ npx skills add CatEacc/vps-xray-runbook
 
 1. **Двухуровневая блокировка исходящего TCP 25 (SMTP)**: `nftables` (`smtp-guard.service`) + правило маршрутизации Xray защищают VPS от блокировки за спам, оставляя открытыми `465` / `587` / `993`.
 2. **Без `allowInsecure` (готово к Xray v26+)**: для самоподписанных сертификатов Hysteria 2 автоматически вычисляется и закрепляется отпечаток SHA-256 (`pinSHA256`).
-3. **48 проверенных Non-CF SNI без Cloudflare/CloudFront**: пул проверяется ежедневно через GitHub Actions с автосортировкой по пингу — статус доступен в [SNI_STATUS.md](SNI_STATUS.md).
+3. **48 проверенных Non-CF SNI без Cloudflare/CloudFront**: пул проверяется ежедневно через GitHub Actions с автосортировкой по пингу — статус доступен в [SNI_STATUS.md](../SNI_STATUS.md).
 4. **Адаптивный тюнинг ядра Linux**: BBR + FQ и буферы TCP подбираются под реальный объем ОЗУ (без OOM на VPS с 256-512 МБ, безопасно для LXC/Docker).
 5. **100% открытый исходный код**: чистый Shell + Python, без скрытых бинарников и телеметрии; каждый PR проходит проверку `shellcheck` и `xray run -test` в CI.
 
