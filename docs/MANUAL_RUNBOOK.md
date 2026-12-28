@@ -732,8 +732,8 @@ systemctl is-active x-ui chrony && ss -tulnp | grep -E '443|2053|8443'
 - **`allowInsecure` 彻底移除**：`Xray v26.11.9+` 已删除 `allowInsecure` 字段，配置中残留该字段会导致核心直接启动失败；自签证书须改用 `pcs`（`pinnedPeerCertSha256`）或切正规 ACME 证书 / REALITY。
 
 ### 2. 3x-ui 命令行维护与 SQLite WAL 铁律
-- **SQLite WAL 模式防损库**：`3x-ui` 默认开启 SQLite WAL 模式（存在 `/etc/x-ui/x-ui.db-wal` 与 `x-ui.db-shm`）。在服务运行期间直接覆盖或修改数据库文件，重启后极易被旧 WAL 覆盖或触发 `database disk image is malformed`。
-  - **正确顺序**：`systemctl stop x-ui` -> `rm -f /etc/x-ui/x-ui.db-wal /etc/x-ui/x-ui.db-shm` -> 备份并改库/恢复 -> `systemctl start x-ui` -> 用 `ss -tulnp` 验真。
+- **SQLite WAL 模式防损库**：`3x-ui` 默认开启 SQLite WAL 模式（存在 `/etc/x-ui/x-ui.db-wal` 与 `x-ui.db-shm`）。在服务运行期间直接覆盖或单拷主文件，可能漏掉尚未回写的已提交事务或触发 `database disk image is malformed`；**严禁在未完成回写前直接手动删除 `-wal` 文件**。
+  - **正确顺序**：`systemctl stop x-ui` -> 用 SQLite 一致性接口备份（`sqlite3 /etc/x-ui/x-ui.db ".backup '/etc/x-ui/x-ui.db.bak.$(date +%s)'"` 或 Python `sqlite3.Connection.backup()`）-> 改库（若从备份覆盖恢复整库，覆盖前再一并清理旧 `-wal/-shm`）-> `systemctl start x-ui` -> 用 `ss -tulnp` 验真。
 - **慎用内置流量自动重置（`reset`）**：部分版本的内置 `reset` 在清零流量时会同步顺延 `expiry_time`，对按固定周期计费的场景应使用独立定时脚本只清零 `up/down`。
 
 ### 3. REALITY SNI 选站红线与流控边界

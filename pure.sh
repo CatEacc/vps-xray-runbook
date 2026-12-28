@@ -33,6 +33,7 @@ CYAN="${ESC}[1;36m"
 SKY="${ESC}[38;5;117m"
 YELLOW="${ESC}[1;33m"
 ORANGE="${ESC}[38;5;208m"
+RED="${ESC}[1;31m"
 PINK="${ESC}[38;5;205m"
 
 OS_INFO=$(grep -m1 '^PRETTY_NAME=' /etc/os-release 2>/dev/null | cut -d= -f2- | tr -d '"' || echo "Linux")
@@ -176,13 +177,19 @@ clean_domain() {
 }
 
 safe_sed_i() {
-    local expr="$1" f="$2" tmp
+    local expr="$1" f="$2" dir tmp
     [ -f "$f" ] || return 0
-    tmp=$(mktemp) || return 0
-    if sed "$expr" "$f" > "$tmp" 2>/dev/null; then
-        cat "$tmp" > "$f" 2>/dev/null || true
+    dir=$(dirname "$f")
+    tmp=$(mktemp "${dir}/.sed.XXXXXX" 2>/dev/null) || return 1
+    if ! sed "$expr" "$f" > "$tmp" 2>/dev/null; then
+        rm -f "$tmp"
+        return 1
     fi
-    rm -f "$tmp"
+    chmod --reference="$f" "$tmp" 2>/dev/null || true
+    if ! mv -f "$tmp" "$f" 2>/dev/null; then
+        rm -f "$tmp"
+        return 1
+    fi
 }
 
 MODE="${1:-${MODE:-}}"
@@ -300,13 +307,13 @@ EOF
         sleep 3
     done
     if [ "$ok" -ne 1 ]; then
-        printf "  ${RED}[错误] Caddy 自动签发 %s 的 TLS 1.3 证书失败！请检查 80 端口是否放行及域名是否关闭 CF 小黄云。${R}\n" "$domain"
-        journalctl -u caddy -n 20 --no-pager 2>/dev/null || true
         if [ -n "$caddy_bak" ] && [ -f "$caddy_bak" ]; then
-            cp -a "$caddy_bak" "$caddyfile"
+            cp -a "$caddy_bak" "$caddyfile" 2>/dev/null || true
             svc_restart caddy >/dev/null 2>&1 || true
             printf "  ${ORANGE}-> [恢复] 已还原原有 %s 配置。${R}\n" "$caddyfile"
         fi
+        printf "  ${RED}[错误] Caddy 自动签发 %s 的 TLS 1.3 证书失败！请检查 80 端口是否放行及域名是否关闭 CF 小黄云。${R}\n" "$domain"
+        journalctl -u caddy -n 20 --no-pager 2>/dev/null || true
         exit 1
     fi
     if command -v nft >/dev/null 2>&1; then
@@ -958,11 +965,14 @@ case "$MODE" in
             6)
                 read -rp "$(printf "  ${YELLOW}-> 请输入自定义 CF 优选域名或 IP: ${R}")" CF_OPT_IN || CF_OPT_IN=""
                 CF_OPT_IN=$(printf "%s" "$CF_OPT_IN" | sed -E 's#^https?://##; s#/.*$##' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
-                if [[ "$CF_OPT_IN" == *:* && "$CF_OPT_IN" != \[* ]]; then
-                    CF_OPT_IN="[${CF_OPT_IN}]"
-                fi
-                if [[ "$CF_OPT_IN" =~ ^[a-z0-9.\[\]:-]+$ ]] && [ -n "$CF_OPT_IN" ]; then
-                    CF_OPT_HOST="$CF_OPT_IN"
+                _cf_raw="${CF_OPT_IN#[}"
+                _cf_raw="${_cf_raw%]}"
+                if [ -n "$_cf_raw" ] && [[ "$_cf_raw" =~ ^[a-z0-9.:-]+$ ]]; then
+                    if [[ "$_cf_raw" == *:* ]]; then
+                        CF_OPT_HOST="[${_cf_raw}]"
+                    else
+                        CF_OPT_HOST="$_cf_raw"
+                    fi
                 else
                     printf "  ${ORANGE}-> [提示] 输入格式无效，已回退默认优选入口 www.visa.com.hk${R}\n"
                     CF_OPT_HOST="www.visa.com.hk"
@@ -1902,7 +1912,7 @@ for r in old_rules:
         or (str(r.get("port", "")) == "25" and not r.get("ip") and not r.get("domain") and not r.get("protocol"))
     ):
         continue
-    if r.get("outboundTag") == "direct" and r.get("domain") in (["geosite:google"], ["domain:dl.google.com", "domain:gvt1.com", "domain:gvt2.com"]) and not r.get("ip") and not r.get("inboundTag"):
+    if r.get("outboundTag") == "direct" and r.get("domain") in (["geosite:google"], ["domain:dl.google.com", "domain:gvt1.com", "domain:gvt2.com"]) and not r.get("ip") and not r.get("inboundTag") and not r.get("user") and not r.get("network") and not r.get("port") and not r.get("protocol"):
         continue
     in_tags = r.get("inboundTag") or []
     if any(str(t).startswith("guard-") for t in in_tags):
@@ -2140,11 +2150,19 @@ if reused_inb is None:
     stale_in_tags = removed_tags | {tag}
     stale_ob_tags = {f"out-res-{t}" for t in stale_in_tags}
     outbounds = [x for x in outbounds if x.get("tag") not in stale_ob_tags]
-    custom_rules = [
-        r for r in custom_rules
-        if not (set(r.get("inboundTag", [])) & stale_in_tags)
-        and r.get("outboundTag") not in stale_ob_tags
-    ]
+    _cleaned_rules = []
+    for r in custom_rules:
+        if r.get("outboundTag") in stale_ob_tags:
+            continue
+        r_in = r.get("inboundTag")
+        if isinstance(r_in, list) and (set(r_in) & stale_in_tags):
+            rem = [t for t in r_in if t not in stale_in_tags]
+            if not rem:
+                continue
+            r = dict(r)
+            r["inboundTag"] = rem
+        _cleaned_rules.append(r)
+    custom_rules = _cleaned_rules
 
 relay_valid = relay_on and res_ip and res_port and (res_proto in ("socks", "http") or res_pass)
 if relay_valid:
@@ -2212,15 +2230,25 @@ os.chmod(tmp_cfg, 0o600)
 import sys
 subprocess.check_call([xray_bin, "run", "-test", "-config", tmp_cfg], stdout=sys.stderr)
 if os.path.exists(cfg_path):
-    import glob, time
-    os.replace(cfg_path, f"{cfg_path}.bak.{int(time.time())}")
-    baks = sorted(glob.glob(f"{cfg_path}.bak.*"), reverse=True)
-    for old_bak in baks[5:]:
+    import glob, time, shutil
+    bak_path = f"{cfg_path}.bak.{int(time.time())}"
+    if os.path.exists(bak_path):
+        bak_path = f"{bak_path}.{os.getpid()}"
+    shutil.copy2(cfg_path, bak_path)
+    os.chmod(bak_path, 0o600)
+else:
+    bak_path = None
+os.replace(tmp_cfg, cfg_path)
+if bak_path:
+    baks = sorted(
+        [p for p in glob.glob(f"{cfg_path}.bak.*") if re.search(r"\.bak\.[0-9]+(\.[0-9]+)?$", p) and p != bak_path],
+        reverse=True,
+    )
+    for old_bak in baks[4:]:
         try:
             os.remove(old_bak)
         except OSError:
             pass
-os.replace(tmp_cfg, cfg_path)
 with open(meta_path, "w", encoding="utf-8") as f:
     json.dump(meta, f, indent=2, ensure_ascii=False)
 os.chmod(meta_path, 0o600)
