@@ -68,10 +68,10 @@ npx skills add CatEacc/vps-xray-runbook
 | :--- | :--- | :--- |
 | **Target OS** | Debian 11/12/13, Ubuntu 20.04/22.04/24.04 | Debian, Ubuntu, Alpine Linux (OpenRC) |
 | **Core Stack** | Xray-core v26.12.22 + 3x-ui v3.13.0 | Native Xray-core v26.12.22 only |
-| **Protocols** | VLESS REALITY Vision, VLESS XHTTP (TLS/CDN), Hysteria2 (`pinSHA256`) | VLESS REALITY Vision, VLESS Encryption (`ML-KEM-768`), XHTTP + CF CDN, Hysteria2 |
+| **Protocols** | VLESS REALITY Vision, VLESS XHTTP (TLS/CDN), Hysteria2 (`pinSHA256`) | VLESS REALITY Vision, VLESS Encryption (`ML-KEM-768`), VLESS XHTTP (REALITY / CF CDN), Shadowsocks 2022 |
 | **Multi-User & Relay** | 1-50 users on the same port; per-user SOCKS5/HTTP residential relay | 1-50 users on the same port; per-user residential relay without Hijacking direct users |
 | **SNI Selection** | 9-region non-Cloudflare audited pool + live TLS 1.3 / X25519 / H2 / RTT probe | Same 9-region non-Cloudflare audited pool + live probe |
-| **Client Export** | `vless://`, `hysteria2://`, QR codes, Clash/Mihomo YAML | `vless://`, `hysteria2://`, QR codes, Clash/Mihomo YAML |
+| **Client Export** | `vless://`, `hysteria2://`, QR codes, Clash/Mihomo YAML | `vless://`, `ss://`, QR codes, Clash/Mihomo YAML, Loon |
 | **Panel Exposure** | Locked to `127.0.0.1` (SSH tunnel only) | No panel process at all |
 
 ---
@@ -92,7 +92,7 @@ npx skills add CatEacc/vps-xray-runbook
 Instead of hardcoding overused big-tech or Cloudflare-fronted domains, both `setup.sh` and `pure.sh` test an audited 9-region non-Cloudflare SNI pool directly on the VPS, verifying TLS 1.3 + X25519 + H2 + non-CF + lowest RTT before writing the config.
 
 ### Why did Xray v26+ remove `allowInsecure`?
-Xray-core v26+ removed `allowInsecure` to prevent silent MITM attacks. When deploying self-signed Hysteria2 or TLS certificates, `setup.sh` and `pure.sh` automatically pin the certificate SHA-256 hash (`pcs` / `pinSHA256`) in exported share links and Clash YAML.
+Xray-core v26+ removed `allowInsecure` to prevent silent MITM attacks. When deploying self-signed Hysteria2 (`setup.sh`) or TLS certificates, the script automatically pins the certificate SHA-256 hash (`pcs` / `pinSHA256`) in exported share links and Clash YAML.
 
 ### How do I access the 3x-ui web panel after running `setup.sh`?
 For security, 3x-ui listens only on `127.0.0.1`. Use the SSH local port-forwarding command printed at the end of installation (for example `ssh -L <port>:127.0.0.1:<port> root@<vps-ip>`) and open `https://127.0.0.1:<port>/<basepath>` locally.
