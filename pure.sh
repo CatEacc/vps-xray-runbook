@@ -1334,7 +1334,7 @@ if [ ! -f /swapfile ]; then
     fi
 fi
 if grep -q "^/swapfile " /proc/swaps 2>/dev/null; then
-    grep -q "/swapfile" /etc/fstab || echo "/swapfile none swap sw,nofail 0 0" >> /etc/fstab
+    awk '!/^[[:space:]]*#/ && $1=="/swapfile"{found=1} END{exit !found}' /etc/fstab 2>/dev/null || echo "/swapfile none swap sw,nofail 0 0" >> /etc/fstab
 fi
 
 if [ "$IS_SYSTEMD" = "1" ]; then
@@ -1546,6 +1546,7 @@ fi
 
 OPT_PFX="-"
 [ "$IS_SYSTEMD" = "0" ] && OPT_PFX=""
+mkdir -p /etc/sysctl.d /etc/security/limits.d
 cat << EOF > /etc/sysctl.d/99-zzz-proxy-tuning.conf
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr

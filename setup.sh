@@ -1585,7 +1585,7 @@ if [ ! -f /swapfile ]; then
     fi
 fi
 if swapon --show=NAME --noheadings 2>/dev/null | grep -qx "/swapfile"; then
-    grep -q "/swapfile" /etc/fstab || echo "/swapfile none swap sw,nofail 0 0" >> /etc/fstab
+    awk '!/^[[:space:]]*#/ && $1=="/swapfile"{found=1} END{exit !found}' /etc/fstab 2>/dev/null || echo "/swapfile none swap sw,nofail 0 0" >> /etc/fstab
 fi
 
 if command -v nft >/dev/null 2>&1; then
@@ -1781,6 +1781,7 @@ else
     RMEM_MAX=67108864; TCP_MAX=33554432; DEF_BUF=1048576; CONN_MAX=131072
 fi
 
+mkdir -p /etc/sysctl.d /etc/security/limits.d
 rm -f /etc/sysctl.d/99-network-tuning.conf /etc/sysctl.d/99-proxy-tuning.conf* /etc/sysctl.d/99-bbr-network.conf
 cat << EOF > /etc/sysctl.d/99-zzz-proxy-tuning.conf
 net.core.default_qdisc = fq
@@ -2110,14 +2111,15 @@ if [ -s /etc/x-ui/x-ui.db ]; then
     find /etc/x-ui -maxdepth 1 -type f -regextype posix-extended -regex '.*/x-ui\.db\.bak\.[0-9]+(\.[0-9]+)?$' 2>/dev/null \
         | grep -Fxv "$_db_bak" | sort -r | tail -n +5 | xargs -r rm -f
 fi
-install -m 600 /dev/null /tmp/setup_result.txt
+SETUP_RESULT_FILE="${SCRIPT_TMPDIR}/setup_result.txt"
+install -m 600 /dev/null "$SETUP_RESULT_FILE"
 XRAY_BUF=$([ "${MEM_MB:-1000}" -le 700 ] && echo 32 || echo 64) \
 MODE="$MODE" REALITY_SUBMODE="$REALITY_SUBMODE" LISTEN_PORT="$LISTEN_PORT" \
 REALITY_SNI="$REALITY_SNI" REALITY_SELF_STEAL="$REALITY_SELF_STEAL" CF_DOMAIN="$CF_DOMAIN" CF_OPT_HOST="${CF_OPT_HOST:-}" SERVER_IP="$SERVER_IP" \
 ENABLE_RELAY="$ENABLE_RELAY" RES_PROTO="${RES_PROTO:-ss}" RES_IP="$RES_IP" RES_PORT="$RES_PORT" RES_USER="${RES_USER:-}" RES_SS_PASS="$RES_SS_PASS" \
 NODE_PREFIX="${NODE_PREFIX:-}" CLIENT_COUNT="${CLIENT_COUNT:-1}" CLIENT_REMARKS="${CLIENT_REMARKS:-}" \
 XRAY_BIN="$XRAY_BIN" \
-python3 - << 'PYEOF' > /tmp/setup_result.txt
+python3 - << 'PYEOF' > "$SETUP_RESULT_FILE"
 import sqlite3, json, os, uuid, secrets, subprocess, base64, time, urllib.parse, re
 os.umask(0o077)
 
@@ -2831,22 +2833,22 @@ else
 fi
 printf "  ${WHITE}第 3 步：${R}浏览器若提示“不是私密连接”，点${GREEN}「高级」->「继续前往」${R}（本地自签证书正常现象）。\n"
 printf "  ${DIM}（忘记密码时，在 VPS 终端运行一键重设：/usr/local/x-ui/x-ui setting -username %s -password 你的新密码 && systemctl restart x-ui）${R}\n" "${PANEL_USER}"
-if [ -f /tmp/setup_result.txt ]; then
-    if grep -q "^REUSED_EXISTING=1" /tmp/setup_result.txt; then
+if [ -n "${SETUP_RESULT_FILE:-}" ] && [ -f "$SETUP_RESULT_FILE" ]; then
+    if grep -q "^REUSED_EXISTING=1" "$SETUP_RESULT_FILE"; then
         printf "${DIM}------------------------------------------------------------------${R}\n"
         printf "  ${ORANGE}[提示] 检测到端口 %s 已存在入站节点，已复用原节点凭据并同步更新路由规则。${R}\n" "${LISTEN_PORT}"
     fi
-    if grep -q "RESULT_TYPE=RESIDENTIAL_SS" /tmp/setup_result.txt; then
+    if grep -q "RESULT_TYPE=RESIDENTIAL_SS" "$SETUP_RESULT_FILE"; then
         printf "${DIM}------------------------------------------------------------------${R}\n"
         printf "  ${PINK}【家宽落地 SS-2022 中转凭据】${R}${DIM}（请复制到前置优化机脚本中）：${R}\n"
-        grep -E "^SS_(IP|PORT|PASS)=" /tmp/setup_result.txt | sed 's/^/  /'
-    elif grep -q "RESULT_TYPE=LINK" /tmp/setup_result.txt; then
+        grep -E "^SS_(IP|PORT|PASS)=" "$SETUP_RESULT_FILE" | sed 's/^/  /'
+    elif grep -q "RESULT_TYPE=LINK" "$SETUP_RESULT_FILE"; then
         printf "${DIM}------------------------------------------------------------------${R}\n"
-        LINK_COUNT=$(grep -c "^SHARE_LINK_ITEM=" /tmp/setup_result.txt 2>/dev/null || echo 0)
+        LINK_COUNT=$(grep -c "^SHARE_LINK_ITEM=" "$SETUP_RESULT_FILE" 2>/dev/null || echo 0)
         if [ "$LINK_COUNT" -le 1 ]; then
             printf "  ${GREEN}【客户端导入链接】${R}${DIM}（请先关掉客户端顶部总开关再测速！）：${R}\n"
-            SHARE_URL=$(grep "^SHARE_LINK=" /tmp/setup_result.txt | cut -d'=' -f2- || true)
-            [ -z "$SHARE_URL" ] && SHARE_URL=$(grep "^SHARE_LINK_ITEM=" /tmp/setup_result.txt | head -n 1 | cut -f2- || true)
+            SHARE_URL=$(grep "^SHARE_LINK=" "$SETUP_RESULT_FILE" | cut -d'=' -f2- || true)
+            [ -z "$SHARE_URL" ] && SHARE_URL=$(grep "^SHARE_LINK_ITEM=" "$SETUP_RESULT_FILE" | head -n 1 | cut -f2- || true)
             printf "  ${WHITE}%s${R}\n" "${SHARE_URL}"
             if command -v qrencode >/dev/null 2>&1 && [ -n "$SHARE_URL" ]; then
                 printf "  ${CYAN}【手机扫码导入（Shadowrocket / v2rayNG / Stash）】：${R}\n"
@@ -2884,24 +2886,24 @@ if [ -f /tmp/setup_result.txt ]; then
                     _opt_url="$(printf '%s' "$_url" | sed -E "s|@[^:]+:|@${CF_OPT_HOST}:|")-CF%E4%BC%98%E9%80%89"
                     printf "  ${GREEN}[%d-CF优选] %s${R}\n" "$IDX_L" "$_opt_url"
                 fi
-            done < <(grep "^SHARE_LINK_ITEM=" /tmp/setup_result.txt)
+            done < <(grep "^SHARE_LINK_ITEM=" "$SETUP_RESULT_FILE")
         fi
     fi
-    if grep -q "^CLASH_YAML_ITEM=" /tmp/setup_result.txt; then
+    if grep -q "^CLASH_YAML_ITEM=" "$SETUP_RESULT_FILE"; then
         printf "\n  ${CYAN}【Clash / Mihomo 节点配置（直接复制贴入 proxies，可搭配 vps-clash-runbook 零泄露分流）】：${R}\n"
         while IFS=$'\t' read -r _cem _cy; do
             [ -z "$_cy" ] && continue
             printf "  ${WHITE}%s${R}\n" "$_cy"
-        done < <(grep "^CLASH_YAML_ITEM=" /tmp/setup_result.txt)
+        done < <(grep "^CLASH_YAML_ITEM=" "$SETUP_RESULT_FILE")
     fi
-    if grep -q "^LOON_ITEM=" /tmp/setup_result.txt; then
+    if grep -q "^LOON_ITEM=" "$SETUP_RESULT_FILE"; then
         printf "\n  ${CYAN}【Loon 原生节点配置（已适配 Xray v26 REALITY，直接贴入 [Proxy]）】：${R}\n"
         while IFS=$'\t' read -r _lem _ly; do
             [ -z "$_ly" ] && continue
             printf "  ${WHITE}%s${R}\n" "$_ly"
-        done < <(grep "^LOON_ITEM=" /tmp/setup_result.txt)
+        done < <(grep "^LOON_ITEM=" "$SETUP_RESULT_FILE")
     fi
-    rm -f /tmp/setup_result.txt
+    rm -f "$SETUP_RESULT_FILE"
 fi
 if [ "$MODE" = "2" ]; then
     printf "${YELLOW}------------------------------------------------------------------${R}\n"
