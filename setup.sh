@@ -163,13 +163,19 @@ clean_domain() {
 }
 
 safe_sed_i() {
-    local expr="$1" f="$2" tmp
+    local expr="$1" f="$2" dir tmp
     [ -f "$f" ] || return 0
-    tmp=$(mktemp) || return 0
-    if sed "$expr" "$f" > "$tmp" 2>/dev/null; then
-        cat "$tmp" > "$f" 2>/dev/null || true
+    dir=$(dirname "$f")
+    tmp=$(mktemp "${dir}/.sed.XXXXXX" 2>/dev/null) || return 1
+    if ! sed "$expr" "$f" > "$tmp" 2>/dev/null; then
+        rm -f "$tmp"
+        return 1
     fi
-    rm -f "$tmp"
+    chmod --reference="$f" "$tmp" 2>/dev/null || true
+    if ! mv -f "$tmp" "$f" 2>/dev/null; then
+        rm -f "$tmp"
+        return 1
+    fi
 }
 
 # ------------------------------------------------------------------------------
@@ -963,11 +969,14 @@ case "$MODE" in
             6)
                 read -rp "$(printf "  ${YELLOW}-> 请输入自定义 CF 优选域名或 IP: ${R}")" CF_OPT_IN || CF_OPT_IN=""
                 CF_OPT_IN=$(printf "%s" "$CF_OPT_IN" | sed -E 's#^https?://##; s#/.*$##' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
-                if [[ "$CF_OPT_IN" == *:* && "$CF_OPT_IN" != \[* ]]; then
-                    CF_OPT_IN="[${CF_OPT_IN}]"
-                fi
-                if [[ "$CF_OPT_IN" =~ ^[a-z0-9.\[\]:-]+$ ]] && [ -n "$CF_OPT_IN" ]; then
-                    CF_OPT_HOST="$CF_OPT_IN"
+                _cf_raw="${CF_OPT_IN#[}"
+                _cf_raw="${_cf_raw%]}"
+                if [ -n "$_cf_raw" ] && [[ "$_cf_raw" =~ ^[a-z0-9.:-]+$ ]]; then
+                    if [[ "$_cf_raw" == *:* ]]; then
+                        CF_OPT_HOST="[${_cf_raw}]"
+                    else
+                        CF_OPT_HOST="$_cf_raw"
+                    fi
                 else
                     printf "  ${ORANGE}-> [提示] 输入格式无效，已回退默认优选入口 www.visa.com.hk${R}\n"
                     CF_OPT_HOST="www.visa.com.hk"
@@ -2089,9 +2098,13 @@ if [ "$MODE" = "1" ] && [ "$REALITY_SELF_STEAL" = "1" ]; then
 fi
 
 if [ -s /etc/x-ui/x-ui.db ]; then
-    cp -a /etc/x-ui/x-ui.db "/etc/x-ui/x-ui.db.bak.$(date +%s)"
-    # shellcheck disable=SC2012
-    ls -1 /etc/x-ui/x-ui.db.bak.* 2>/dev/null | sort -r | tail -n +6 | xargs -r rm -f
+    _db_bak="/etc/x-ui/x-ui.db.bak.$(date +%s)"
+    [ -e "$_db_bak" ] && _db_bak="${_db_bak}.$$"
+    python3 -c 'import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()' /etc/x-ui/x-ui.db "$_db_bak" 2>/dev/null || cp -a /etc/x-ui/x-ui.db "$_db_bak"
+    chmod 600 "$_db_bak" 2>/dev/null || true
+    # 仅轮转本脚本生成的纯数字时间戳备份，且始终保护本次备份
+    find /etc/x-ui -maxdepth 1 -type f -regextype posix-extended -regex '.*/x-ui\.db\.bak\.[0-9]+(\.[0-9]+)?$' 2>/dev/null \
+        | grep -Fxv "$_db_bak" | sort -r | tail -n +5 | xargs -r rm -f
 fi
 install -m 600 /dev/null /tmp/setup_result.txt
 XRAY_BUF=$([ "${MEM_MB:-1000}" -le 700 ] && echo 32 || echo 64) \
@@ -2522,7 +2535,7 @@ custom_rules = [
     and not (r.get('outboundTag') == 'blocked' and bool(r.get('ip')) and set(r['ip']) <= {'geoip:private', 'geoip:cn'} and not r.get('domain') and not r.get('port') and not r.get('network') and not r.get('protocol') and not r.get('inboundTag') and not r.get('user'))
     and not (r.get('outboundTag') == 'blocked' and r.get('protocol') == ['bittorrent'] and not r.get('ip') and not r.get('domain') and not r.get('port'))
     and not (r.get('outboundTag') == 'blocked' and str(r.get('port', '')) == '25' and not r.get('ip') and not r.get('domain') and not r.get('protocol'))
-    and not (r.get('outboundTag') == 'direct' and r.get('domain') in (['geosite:google'], ['domain:dl.google.com', 'domain:gvt1.com', 'domain:gvt2.com']) and not r.get('ip') and not r.get('inboundTag') and not r.get('user'))
+    and not (r.get('outboundTag') == 'direct' and r.get('domain') in (['geosite:google'], ['domain:dl.google.com', 'domain:gvt1.com', 'domain:gvt2.com']) and not r.get('ip') and not r.get('inboundTag') and not r.get('user') and not r.get('network') and not r.get('port') and not r.get('protocol'))
     and not ((not relay_reused_port) and inbound_tag_for_relay and r.get('inboundTag') == [inbound_tag_for_relay] and str(r.get('outboundTag', '')).startswith('out-res'))
     and not (str(r.get('outboundTag', '')).startswith('out-res') and r.get('outboundTag') not in valid_out_tags)
 ]
