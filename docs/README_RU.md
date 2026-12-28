@@ -65,10 +65,10 @@ npx skills add CatEacc/vps-xray-runbook
 | :--- | :--- | :--- |
 | **ОС** | Debian 11/12/13, Ubuntu 20.04/22.04/24.04 | Debian, Ubuntu, Alpine Linux (OpenRC) |
 | **Стек** | Xray-core v26.12.22 + 3x-ui v3.13.0 | Только Xray-core v26.12.22 |
-| **Протоколы** | VLESS REALITY Vision, XHTTP (TLS/CDN), Hysteria 2 (`pinSHA256`) | VLESS REALITY Vision, VLESS Encryption (`ML-KEM-768`), XHTTP + CF CDN, Hysteria 2 |
+| **Протоколы** | VLESS REALITY Vision, XHTTP (TLS/CDN), Hysteria 2 (`pinSHA256`) | VLESS REALITY Vision, VLESS Encryption (`ML-KEM-768`), VLESS XHTTP (REALITY / CF CDN), Shadowsocks 2022 |
 | **Мульти-юзер и релей** | 1-50 клиентов на одном порту; выборочный SOCKS5/HTTP релей | 1-50 клиентов на одном порту; точечная маршрутизация по пользователям |
 | **Выбор SNI** | Проверенный пул из 48 низколатентных SNI без Cloudflare/CloudFront | Тот же пул из 48 Non-CF SNI + замер RTT с вашего VPS |
-| **Экспорт** | `vless://`, `hysteria2://`, QR-коды, Clash/Mihomo YAML | `vless://`, `hysteria2://`, QR-коды, Clash/Mihomo YAML |
+| **Экспорт** | `vless://`, `hysteria2://`, QR-коды, Clash/Mihomo YAML | `vless://`, `ss://`, QR-коды, Clash/Mihomo YAML, Loon |
 | **Доступ к панели** | Заблокирован на `127.0.0.1` (только SSH-туннель) | Веб-панель отсутствует |
 
 ---

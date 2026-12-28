@@ -189,8 +189,6 @@ mode = normal
 EOF
 systemctl enable --now fail2ban && systemctl restart fail2ban
 [ -n "$ADMIN_SSH_IP" ] && fail2ban-client set sshd unbanip "$ADMIN_SSH_IP" >/dev/null 2>&1 || true
-truncate -s 0 /var/log/btmp 2>/dev/null || true
-rm -f /var/log/btmp.* 2>/dev/null || true
 ```
 
 ### 2. 高并发网络内核栈（按内存分档热加载，0 宕机）
@@ -319,9 +317,7 @@ systemctl daemon-reload
 # 1. 安装 3x-ui v3.13.0
 bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/v3.13.0/install.sh) v3.13.0
 
-# 2. 锁定 Xray v26.12.22（按架构下载，先校验 SHA256 与 version 再原子替换并同步 geoip/geosite）
-systemctl stop x-ui
-rm -f /usr/local/x-ui/bin/*.bak
+# 2. 锁定 Xray v26.12.22（先下载、校验 SHA256 与 version，验证通过后再停服原子替换，失败可自动恢复）
 ARCH=$(uname -m)
 if [ "$ARCH" = "x86_64" ]; then
     XRAY_ARCH="64"; XRAY_BIN="/usr/local/x-ui/bin/xray-linux-amd64"
@@ -339,7 +335,8 @@ fi
 python3 -m zipfile -e /tmp/xray-install/xray.zip /tmp/xray-install/ || exit 1
 chmod +x /tmp/xray-install/xray
 /tmp/xray-install/xray version | grep -q "26.12.22" || { echo "Xray 版本校验失败" >&2; exit 1; }
-cp -f /tmp/xray-install/xray "${XRAY_BIN}.new" && chmod +x "${XRAY_BIN}.new" && mv -f "${XRAY_BIN}.new" "$XRAY_BIN"
+systemctl stop x-ui
+cp -f /tmp/xray-install/xray "${XRAY_BIN}.new" && chmod +x "${XRAY_BIN}.new" && mv -f "${XRAY_BIN}.new" "$XRAY_BIN" || { systemctl start x-ui; exit 1; }
 cp -f /tmp/xray-install/geoip.dat /usr/local/x-ui/bin/geoip.dat 2>/dev/null || true
 cp -f /tmp/xray-install/geosite.dat /usr/local/x-ui/bin/geosite.dat 2>/dev/null || true
 rm -rf /tmp/xray-install

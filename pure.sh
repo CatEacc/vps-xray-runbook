@@ -2107,8 +2107,11 @@ elif mode == "1":
             })
             meta[tag] = {"pbk": pub, "pqv": pq_verify}
     new_client_emails = [c["email"] for c in batch]
+    _xh_s = (reused_inb.get("streamSettings", {}).get("xhttpSettings", {}) if reused_inb is not None else {})
+    _xh_path = _xh_s.get("path") or "/vless-xhttp"
+    _xh_mode = _xh_s.get("mode") or "auto"
     q = [f"type={'xhttp' if is_xhttp else 'tcp'}", "encryption=none", "security=reality", f"pbk={pub}", "fp=chrome", f"sni={sni}", f"sid={sid}", "spx=%2F"]
-    if is_xhttp: q += ["path=%2Fvless-xhttp", "mode=auto"]
+    if is_xhttp: q += [f"path={urllib.parse.quote(_xh_path, safe='')}", f"mode={urllib.parse.quote(_xh_mode, safe='')}"]
     else: q.append("flow=xtls-rprx-vision")
     if pq_verify: q.append(f"pqv={urllib.parse.quote(pq_verify, safe='')}")
     for c in batch:
@@ -2145,8 +2148,11 @@ elif mode == "2":
         })
         meta[tag] = {"host": cf_domain}
     new_client_emails = [c["email"] for c in batch]
+    _cf_xh = (reused_inb.get("streamSettings", {}).get("xhttpSettings", {}) if reused_inb is not None else {})
+    _cf_path = urllib.parse.quote(_cf_xh.get("path") or "/vless-xhttp", safe="")
+    _cf_mode = urllib.parse.quote(_cf_xh.get("mode") or "packet-up", safe="")
     for c in batch:
-        lnk = f"vless://{c['id']}@{cf_domain}:{port}?type=xhttp&path=%2Fvless-xhttp&mode=packet-up&encryption=none&security=tls&sni={cf_domain}&host={cf_domain}&alpn=h2&fp=chrome#{urllib.parse.quote(c['email'])}"
+        lnk = f"vless://{c['id']}@{cf_domain}:{port}?type=xhttp&path={_cf_path}&mode={_cf_mode}&encryption=none&security=tls&sni={cf_domain}&host={cf_domain}&alpn=h2&fp=chrome#{urllib.parse.quote(c['email'])}"
         share_items.append((c["email"], lnk))
     share_link = share_items[0][1] if len(share_items) == 1 else ""
     print("RESULT_TYPE=LINK")
