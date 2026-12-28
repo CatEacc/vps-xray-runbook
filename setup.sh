@@ -1747,8 +1747,10 @@ ADMIN_SSH_IP=$(printf "%s" "${SSH_CLIENT:-${SSH_CONNECTION:-}}" | awk '{print $1
 if printf "%s" "$ADMIN_SSH_IP" | grep -Eq '^[0-9a-fA-F:.]+$'; then
     F2B_IGNOREIP="${F2B_IGNOREIP} ${ADMIN_SSH_IP}"
 fi
-cat << EOF > /etc/fail2ban/jail.local
-[DEFAULT]
+mkdir -p /etc/fail2ban/jail.d
+cat << EOF > /etc/fail2ban/jail.d/99-vps-ssh.local
+[sshd]
+enabled = true
 ignoreip = $F2B_IGNOREIP
 bantime = 3600
 bantime.increment = true
@@ -1757,9 +1759,6 @@ bantime.maxtime = 2592000
 findtime = 600
 maxretry = 5
 backend = systemd
-
-[sshd]
-enabled = true
 port = $SSH_PORTS
 mode = normal
 EOF
@@ -1923,21 +1922,26 @@ XRAY_DL_DIR="${SCRIPT_TMPDIR}/xray-install"
 mkdir -p "$XRAY_DL_DIR"
 XRAY_ZIP_URL="https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip"
 curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 -o "${XRAY_DL_DIR}/xray.zip" "$XRAY_ZIP_URL"
+if ! curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 -o "${XRAY_DL_DIR}/xray.zip.dgst" "${XRAY_ZIP_URL}.dgst" 2>/dev/null; then
+    echo "[错误] 无法拉取 Xray-core .dgst 校验文件，已中止安装以防使用未校验二进制。" >&2
+    exit 1
+fi
+EXPECTED_SHA=$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' "${XRAY_DL_DIR}/xray.zip.dgst" | tr -d '\r\n ')
+if [ -z "$EXPECTED_SHA" ]; then
+    echo "[错误] Xray-core .dgst 中未解析到 SHA2-256 校验值，已中止安装。" >&2
+    exit 1
+fi
 if command -v sha256sum >/dev/null 2>&1; then
-    if ! curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 -o "${XRAY_DL_DIR}/xray.zip.dgst" "${XRAY_ZIP_URL}.dgst" 2>/dev/null; then
-        echo "[错误] 无法拉取 Xray-core .dgst 校验文件，已中止安装以防使用未校验二进制。" >&2
-        exit 1
-    fi
-    EXPECTED_SHA=$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' "${XRAY_DL_DIR}/xray.zip.dgst" | tr -d '\r\n ')
-    if [ -z "$EXPECTED_SHA" ]; then
-        echo "[错误] Xray-core .dgst 中未解析到 SHA2-256 校验值，已中止安装。" >&2
-        exit 1
-    fi
     ACTUAL_SHA=$(sha256sum "${XRAY_DL_DIR}/xray.zip" | awk '{print $1}')
-    if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
-        echo "[错误] Xray-core 安装包 SHA256 校验失败 (期望: ${EXPECTED_SHA}, 实际: ${ACTUAL_SHA})" >&2
-        exit 1
-    fi
+elif command -v python3 >/dev/null 2>&1; then
+    ACTUAL_SHA=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "${XRAY_DL_DIR}/xray.zip")
+else
+    echo "[错误] 缺少 sha256sum 与 python3，无法校验 Xray-core 二进制完整性，已中止安装。" >&2
+    exit 1
+fi
+if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+    echo "[错误] Xray-core 安装包 SHA256 校验失败 (期望: ${EXPECTED_SHA}, 实际: ${ACTUAL_SHA})" >&2
+    exit 1
 fi
 python3 -m zipfile -e "${XRAY_DL_DIR}/xray.zip" "${XRAY_DL_DIR}/"
 chmod +x "${XRAY_DL_DIR}/xray"
@@ -2659,14 +2663,16 @@ if [ "$MODE" = "3" ]; then
     password: \"${HY2_OBFS_PASS}\""
     fi
     HY2_HAS_USERPASS=0
-    if [ -f /etc/hysteria/config.yaml ] && grep -q "type: userpass" /etc/hysteria/config.yaml; then
-        HY2_HAS_USERPASS=1
+    HY2_HAS_SINGLE_PASS=0
+    if [ -f /etc/hysteria/config.yaml ]; then
+        grep -q "type: userpass" /etc/hysteria/config.yaml && HY2_HAS_USERPASS=1
+        grep -q "type: password" /etc/hysteria/config.yaml && HY2_HAS_SINGLE_PASS=1
     fi
     if [ "${CLIENT_COUNT:-1}" -le 1 ] && [ -z "${CLIENT_REMARKS:-}" ] && [ "$HY2_HAS_USERPASS" -eq 0 ]; then
         HY2_AUTH_BLOCK="auth:
   type: password
   password: \"$(printf '%s' "$HY2_PASS" | sed 's/\\/\\\\/g; s/"/\\"/g')\""
-        HY2_RAND_SUF=$(tr -dc 'a-z' </dev/urandom 2>/dev/null | head -c 8 || echo "default1")
+        HY2_RAND_SUF=$(python3 -c 'import secrets; print("".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(8)))')
         HY2_PASS_ENC=$(HY2_PASS="$HY2_PASS" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_PASS'], safe=''))")
         HY2_REM_ENC=$(HY2_REM="${HY2_PRE}-${HY2_RAND_SUF}" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_REM'], safe=''))")
         HY2_LINK="hysteria2://${HY2_PASS_ENC}@${URI_HOST}:${LISTEN_PORT}?insecure=${HY2_INSEC}&sni=${HY2_SNI}&pinSHA256=${HY2_PIN}&mport=20000-50000${HY2_OBFS_Q}#${HY2_REM_ENC}"
@@ -2674,6 +2680,12 @@ if [ "$MODE" = "3" ]; then
         HY2_SAFE_PASS=$(printf '%s' "${HY2_PASS}" | sed 's/\\/\\\\/g; s/"/\\"/g')
         printf '%s\n' "- {name: \"${HY2_SAFE_NAME}\", type: hysteria2, server: \"${SERVER_IP}\", port: ${LISTEN_PORT}, password: \"${HY2_SAFE_PASS}\", ports: \"20000-50000\", sni: \"${HY2_SNI}\", fingerprint: \"${HY2_PIN}\"${HY2_OBFS_CLASH}, skip-cert-verify: ${HY2_SCV}}" >> "$HY2_CLASH_FILE"
     else
+        if [ "$HY2_HAS_SINGLE_PASS" -eq 1 ] && [ "${FORCE_HY2_MIGRATE:-0}" != "1" ]; then
+            echo "[错误] 检测到现有 Hysteria 2 为单密码模式，切换为多用户 userpass 会使旧单密码客户端失效！" >&2
+            echo "       如确认迁移，请先备份 /etc/hysteria/config.yaml 后附加 FORCE_HY2_MIGRATE=1 重跑。" >&2
+            exit 1
+        fi
+        [ -f /etc/hysteria/config.yaml ] && cp -a /etc/hysteria/config.yaml "/etc/hysteria/config.yaml.bak.$(date +%s)" 2>/dev/null || true
         HY2_AUTH_BLOCK="auth:
   type: userpass
   userpass:"
@@ -2683,13 +2695,13 @@ if [ "$MODE" = "3" ]; then
             [ -n "$OLD_UP" ] && HY2_AUTH_BLOCK="${HY2_AUTH_BLOCK}
 ${OLD_UP}"
         fi
-        IFS=',' read -r -a _HY2_REMS <<< "$(printf '%s' "${CLIENT_REMARKS:-}" | tr '，' ',')"
+        mapfile -t _HY2_REMS < <(CLIENT_REMARKS="${CLIENT_REMARKS:-}" python3 -c 'import os,re; s=os.environ.get("CLIENT_REMARKS",""); [print(p.strip()) for p in re.split(r"[,，]+", s) if p.strip()]')
         for ((_hi=0; _hi<CLIENT_COUNT; _hi++)); do
             _hsuf="${_HY2_REMS[$_hi]:-}"
             _hsuf=$(printf "%s" "$_hsuf" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g' | tr '\t\r\n' '   ')
-            [ -z "$_hsuf" ] && _hsuf=$(tr -dc 'a-z' </dev/urandom 2>/dev/null | head -c 8 || printf "u%02d" "$_hi")
-            _huser="u$(tr -dc 'a-z0-9' </dev/urandom 2>/dev/null | head -c 6 || printf "%04d" "$_hi")"
-            _hpass=$(openssl rand -base64 16 | tr -dc 'A-Za-z0-9' | head -c 20)
+            [ -z "$_hsuf" ] && _hsuf=$(python3 -c 'import secrets; print("".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(8)))')
+            _huser="u$(python3 -c 'import secrets; print("".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(6)))')"
+            _hpass=$(python3 -c 'import secrets; print("".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") for _ in range(20)))')
             HY2_AUTH_BLOCK="${HY2_AUTH_BLOCK}
     ${_huser}: \"${_hpass}\""
             _hlabel=$(printf '%s' "${HY2_PRE}-${_hsuf}" | tr '\t\r\n' '   ')
@@ -2749,6 +2761,12 @@ EOF
     chmod 644 /etc/hysteria/server.crt
     chmod 640 /etc/hysteria/server.key /etc/hysteria/config.yaml
 
+    # 检测是否已有 sing-box 端口跳跃服务占用 UDP 20000-50000 区间
+    _conflict_sb=$(systemctl list-units --type=service --state=active --no-legend 'sb-hy2-hopping-*.service' 2>/dev/null | awk '{print $1}' | head -n 1 || true)
+    if [ -n "$_conflict_sb" ]; then
+        echo "[错误] 检测到本机已启用 ${_conflict_sb} 占用 UDP 20000-50000 端口跳跃区间，请先停用冲突服务后再部署。" >&2
+        exit 1
+    fi
     # 覆盖端口跳跃服务前先停止旧实例，确保修改监听端口时旧 PREROUTING 转发规则被干净卸载
     systemctl stop hy2-port-hopping.service 2>/dev/null || true
     cat << EOF > /etc/systemd/system/hy2-port-hopping.service
