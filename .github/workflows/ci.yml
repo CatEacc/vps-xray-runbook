@@ -121,7 +121,15 @@ jobs:
               assert "SHARE_LINK_ITEM=VIP|Node-cust\"1\tvless://" in out1, out1
               assert "CLASH_YAML_ITEM=" in out1 and '\\"1' in out1, out1
 
-              # Re-run on same port with ENABLE_RELAY=n & deleted meta_p: must derive pbk & NOT hijack direct user
+              # Inject a user custom routing rule + 6 older backups before re-running
+              cfg_pre = json.load(open(cfg_p, encoding="utf-8"))
+              custom_rule = {"type": "field", "domain": ["domain:custom-keep.example"], "outboundTag": "direct"}
+              cfg_pre["routing"]["rules"].append(custom_rule)
+              open(cfg_p, "w", encoding="utf-8").write(json.dumps(cfg_pre, indent=2))
+              for ts in range(1700000001, 1700000007):
+                  open(f"{cfg_p}.bak.{ts}", "w", encoding="utf-8").write("{}")
+
+              # Re-run on same port with ENABLE_RELAY=n & deleted meta_p: must derive pbk, NOT hijack direct user, keep custom rule & latest backup
               os.remove(meta_p)
               env2 = base_env.copy()
               env2.update({"ENABLE_RELAY": "n", "CLIENT_REMARKS": "direct_bob"})
@@ -131,6 +139,38 @@ jobs:
               cfg = json.load(open(cfg_p, encoding="utf-8"))
               rules = cfg["routing"]["rules"]
               assert any(r.get("outboundTag") == "direct" and "VIP|Node-direct_bob" in (r.get("user") or []) for r in rules), rules
+              assert custom_rule in rules, f"Custom routing rule lost on re-run: {rules}"
+              baks = sorted(f for f in os.listdir(td) if f.startswith("config.json.bak."))
+              assert len(baks) <= 5, f"Expected <=5 backups after rotation, got {baks}"
+              assert "config.json.bak.1700000001" not in baks, f"Oldest backup not pruned: {baks}"
+              assert any(int(b.rsplit(".", 1)[1]) > 1700000006 for b in baks), f"Latest backup missing: {baks}"
               subprocess.check_call(["/tmp/xray-ci/xray", "run", "-test", "-config", cfg_p])
-              print("GENPY end-to-end + port-reuse direct-vs-relay + pbk derivation + special-char remark tests OK")
+              print("GENPY end-to-end + custom rule preservation + backup rotation + pbk derivation tests OK")
+          PY
+
+      - name: Behavior test for non-interactive whitelist rule generation (NFTPY)
+        run: |
+          sudo mkdir -p /etc/nftables.d
+          sudo python3 - << 'PY'
+          import os, re, subprocess
+
+          for script, out_path in (
+              ("pure.sh", "/etc/nftables.d/res-whitelist-24433.nft"),
+              ("setup.sh", "/etc/nftables.d/res-guard-24433.nft"),
+          ):
+              src = open(script, encoding="utf-8").read()
+              nftpy = re.search(r"python3\s+-\s*<<\s*'NFTPY'[^\n]*\n(.*?)\nNFTPY\b", src, re.S).group(1)
+              env = os.environ.copy()
+              env.update({"LISTEN_PORT": "24433", "RES_WHITELIST_IP": "198.51.100.10, 2001:db8::/32"})
+              subprocess.check_call(["python3", "-c", nftpy], env=env)
+              rule_txt = open(out_path, encoding="utf-8").read()
+              assert "198.51.100.10/32" in rule_txt, rule_txt
+              assert "2001:db8::/32" in rule_txt, rule_txt
+              assert "tcp dport 24433 drop" in rule_txt, rule_txt
+
+              bad_env = env.copy()
+              bad_env["RES_WHITELIST_IP"] = "not-a-valid-ip"
+              res = subprocess.run(["python3", "-c", nftpy], env=bad_env)
+              assert res.returncode != 0, f"{script}: invalid whitelist IP should fail"
+          print("NFTPY whitelist generation & invalid IP rejection tests OK")
           PY
