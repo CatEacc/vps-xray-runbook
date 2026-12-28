@@ -9,16 +9,16 @@
 [![Xray-core](https://img.shields.io/badge/Xray--core-v26.12.22-3b82f6?style=flat-square)](https://github.com/XTLS/Xray-core/releases)
 [![3x-ui](https://img.shields.io/badge/3x--ui-v3.13.0-10b981?style=flat-square)](https://github.com/MHSanaei/3x-ui/releases)
 [![CI Check](https://img.shields.io/github/actions/workflow/status/CatEacc/vps-xray-runbook/ci.yml?style=flat-square&label=CI)](https://github.com/CatEacc/vps-xray-runbook/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](../LICENSE)
 
 <p>
-  <a href="README.md"><b>中文文档</b></a> ·
+  <a href="../README.md"><b>中文文档</b></a> ·
   <b>English</b> ·
   <a href="README_RU.md"><b>Русский</b></a> ·
-  <a href="skills/cateacc-xray/SKILL.md"><b>AI Agent Skill</b></a> ·
+  <a href="../skills/cateacc-xray/SKILL.md"><b>AI Agent Skill</b></a> ·
   <a href="#quick-start"><b>Quick Start</b></a> ·
   <a href="#setup-vs-pure"><b>setup.sh vs pure.sh</b></a> ·
-  <a href="SNI_STATUS.md"><b>Daily SNI Monitor</b></a> ·
+  <a href="../SNI_STATUS.md"><b>Daily SNI Monitor</b></a> ·
   <a href="#faq"><b>FAQ</b></a> ·
   <a href="https://cateacc.github.io/"><b>Portal</b></a>
 </p>

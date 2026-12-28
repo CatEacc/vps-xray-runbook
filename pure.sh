@@ -1374,8 +1374,10 @@ if command -v fail2ban-server >/dev/null 2>&1; then
     elif [ -f /var/log/messages ] && [ ! -f /var/log/auth.log ]; then
         F2B_LOGPATH="logpath = /var/log/messages"
     fi
-    cat << EOF > /etc/fail2ban/jail.local
-[DEFAULT]
+    mkdir -p /etc/fail2ban/jail.d
+    cat << EOF > /etc/fail2ban/jail.d/99-vps-ssh.local
+[sshd]
+enabled = true
 ignoreip = $F2B_IGNOREIP
 bantime = 3600
 bantime.increment = true
@@ -1384,9 +1386,6 @@ bantime.maxtime = 2592000
 findtime = 600
 maxretry = 5
 backend = $F2B_BACKEND
-
-[sshd]
-enabled = true
 port = $SSH_PORTS
 mode = normal
 $F2B_LOGPATH
@@ -1615,21 +1614,26 @@ XRAY_DL_DIR="${SCRIPT_TMPDIR}/xray-dl"
 mkdir -p "$XRAY_DL_DIR" "$XRAY_SHARE" /usr/local/etc/xray
 XRAY_ZIP_URL="https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip"
 curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 -o "${XRAY_DL_DIR}/xray.zip" "$XRAY_ZIP_URL"
+if ! curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 -o "${XRAY_DL_DIR}/xray.zip.dgst" "${XRAY_ZIP_URL}.dgst" 2>/dev/null; then
+    echo "[错误] 无法拉取 Xray-core .dgst 校验文件，已中止安装以防使用未校验二进制。" >&2
+    exit 1
+fi
+EXPECTED_SHA=$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' "${XRAY_DL_DIR}/xray.zip.dgst" | tr -d '\r\n ')
+if [ -z "$EXPECTED_SHA" ]; then
+    echo "[错误] Xray-core .dgst 中未解析到 SHA2-256 校验值，已中止安装。" >&2
+    exit 1
+fi
 if command -v sha256sum >/dev/null 2>&1; then
-    if ! curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 -o "${XRAY_DL_DIR}/xray.zip.dgst" "${XRAY_ZIP_URL}.dgst" 2>/dev/null; then
-        echo "[错误] 无法拉取 Xray-core .dgst 校验文件，已中止安装以防使用未校验二进制。" >&2
-        exit 1
-    fi
-    EXPECTED_SHA=$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' "${XRAY_DL_DIR}/xray.zip.dgst" | tr -d '\r\n ')
-    if [ -z "$EXPECTED_SHA" ]; then
-        echo "[错误] Xray-core .dgst 中未解析到 SHA2-256 校验值，已中止安装。" >&2
-        exit 1
-    fi
     ACTUAL_SHA=$(sha256sum "${XRAY_DL_DIR}/xray.zip" | awk '{print $1}')
-    if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
-        echo "[错误] Xray-core 安装包 SHA256 校验失败 (期望: ${EXPECTED_SHA}, 实际: ${ACTUAL_SHA})" >&2
-        exit 1
-    fi
+elif command -v python3 >/dev/null 2>&1; then
+    ACTUAL_SHA=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "${XRAY_DL_DIR}/xray.zip")
+else
+    echo "[错误] 缺少 sha256sum 与 python3，无法校验 Xray-core 二进制完整性，已中止安装。" >&2
+    exit 1
+fi
+if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+    echo "[错误] Xray-core 安装包 SHA256 校验失败 (期望: ${EXPECTED_SHA}, 实际: ${ACTUAL_SHA})" >&2
+    exit 1
 fi
 python3 -m zipfile -e "${XRAY_DL_DIR}/xray.zip" "${XRAY_DL_DIR}/"
 install -m 755 "${XRAY_DL_DIR}/xray" "${XRAY_BIN}.new" && mv -f "${XRAY_BIN}.new" "$XRAY_BIN"
