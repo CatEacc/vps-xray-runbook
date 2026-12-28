@@ -2107,9 +2107,9 @@ if [ -s /etc/x-ui/x-ui.db ]; then
     [ -e "$_db_bak" ] && _db_bak="${_db_bak}.$$"
     python3 -c 'import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()' /etc/x-ui/x-ui.db "$_db_bak" 2>/dev/null || cp -a /etc/x-ui/x-ui.db "$_db_bak"
     chmod 600 "$_db_bak" 2>/dev/null || true
-    # 仅轮转本脚本生成的纯数字时间戳备份，且始终保护本次备份
-    find /etc/x-ui -maxdepth 1 -type f -regextype posix-extended -regex '.*/x-ui\.db\.bak\.[0-9]+(\.[0-9]+)?$' 2>/dev/null \
-        | grep -Fxv "$_db_bak" | sort -r | tail -n +5 | xargs -r rm -f
+    # 仅轮转本脚本生成的纯数字时间戳备份，且始终保护本次备份（直接用 find 排除防空管道触发 pipefail）
+    find /etc/x-ui -maxdepth 1 -type f ! -path "$_db_bak" -regextype posix-extended -regex '.*/x-ui\.db\.bak\.[0-9]+(\.[0-9]+)?$' 2>/dev/null \
+        | sort -r | tail -n +5 | xargs -r rm -f || true
 fi
 SETUP_RESULT_FILE="${SCRIPT_TMPDIR}/setup_result.txt"
 install -m 600 /dev/null "$SETUP_RESULT_FILE"

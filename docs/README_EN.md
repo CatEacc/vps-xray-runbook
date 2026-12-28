@@ -54,7 +54,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 ```
 
 ### Option 3: AI Agent Skill (Claude Code / Codex / Cursor / Antigravity)
-Prefer letting an AI agent handle deployment and verification? Install the bundled [`skills/cateacc-xray/SKILL.md`](skills/cateacc-xray/SKILL.md) with one command:
+Prefer letting an AI agent handle deployment and verification? Install the bundled [`skills/cateacc-xray/SKILL.md`](../skills/cateacc-xray/SKILL.md) with one command:
 
 ```bash
 npx skills add CatEacc/vps-xray-runbook
@@ -80,7 +80,7 @@ npx skills add CatEacc/vps-xray-runbook
 
 1. **Dual-Layer Outbound TCP 25 (SMTP) Block**: Automatically blocks outbound port 25 via persistent `nftables` (`smtp-guard.service`) AND Xray routing rules to prevent spam-triggered VPS suspensions, while keeping encrypted mail ports (`465`, `587`, `993`) open.
 2. **No `allowInsecure` (Xray v26+ Ready)**: Self-signed Hysteria2 and TLS nodes automatically compute and embed SHA-256 certificate pinning (`pcs` / `pinSHA256`) instead of deprecated insecure flags.
-3. **Audited Non-Cloudflare SNI Pool**: Probes candidate domains directly from the target VPS to guarantee TLS 1.3, X25519, HTTP/2, non-Cloudflare hosting, and lowest RTT. Daily automated health checks are published in [SNI_STATUS.md](SNI_STATUS.md).
+3. **Audited Non-Cloudflare SNI Pool**: Probes candidate domains directly from the target VPS to guarantee TLS 1.3, X25519, HTTP/2, non-Cloudflare hosting, and lowest RTT. Daily automated health checks are published in [SNI_STATUS.md](../SNI_STATUS.md).
 4. **Memory-Tiered Kernel Tuning**: Applies BBR + FQ congestion control and scales TCP socket buffers by physical RAM (preventing OOM on 512MB/1GB VPS and safely handling LXC/Docker read-only sysctls).
 5. **100% Auditable Source**: Pure Shell + Python scripts with zero closed-source binaries or telemetry; every PR is verified by GitHub Actions CI (`shellcheck` + `xray run -test` config validation).
 
