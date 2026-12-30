@@ -593,7 +593,7 @@ systemctl restart x-ui
 **链路**：国内客户端 -> **前置优化机（REALITY / XHTTP / Hy2）** -> **后端住宅家宽（Shadowsocks-2022 `2022-blake3-aes-256-gcm`）** -> **原生住宅宽带出口**。
 
 1. **两步一键完成（直接使用顶部 `setup.sh` 方案 1）**：
-   * **第 1 步（在家宽落地机上运行）**：选 `方案 1` -> 子菜单选 **`配置为后端家宽落地机（SS-2022）`**，脚本自动在随机高位端口创建 Shadowsocks-2022 入站、生成 32 字节 Base64 密钥并打印中转凭据（可选自动挂载 `nftables` 源 IP 白名单）。
+   * **第 1 步（在家宽落地机上运行）**：选 `方案 1` -> 子菜单选 **`配置为后端家宽落地机（SS-2022）`**，脚本自动在随机高位端口创建 Shadowsocks-2022 入站、生成 32 字节服务器密钥与已启用的中转客户端，并直接输出 `服务器密码:客户端密码` 两段式凭据（适配 `3x-ui v3.12.0+` 防 `/locked` 锁定机制，可选自动挂载 `nftables` 源 IP 白名单）。
    * **第 2 步（在中国大陆优化机上运行）**：选 `方案 1`（或 `方案 3` Hy2） -> 询问是否中转后端家宽时选 `y`，直接粘贴 `ss://` 分享链接（或填家宽 SSH 账密全自动部署拉回凭据），脚本自动写入按入站隔离的 `out-res-<tag>` 出站、置顶 `geoip:cn/private/bt/port:25` 熔断规则并输出客户端导入链接。
 2. **Hy2 走本地 SOCKS5 中转的省内存铁律**：
    * 若 Hy2 通过 `127.0.0.1:10855` 转发给本机 Xray，因 Xray 已加载 `geoip.dat`，512M/1G 小内存机器应删掉 Hy2 配置中的 `geoip.dat` 与 `reject(geoip:cn)`，可立省约 `110MB` 物理内存。
@@ -700,6 +700,7 @@ systemctl is-active x-ui chrony && ss -tulnp | grep -E '443|2053|8443'
 | **Xray v26.2.6+ 拒连“不安全证书”** | 新版封杀无约束 `allowInsecure: true`。 | 使用正规 Let's Encrypt 证书，或通过 `pinSHA256` 锁定指纹。 |
 | **XHTTP 节点在 Clash / sing-box 无法导入** | 非 Xray 内核客户端对 XHTTP 适配有限。 | 优先用最新版 v2rayN / v2rayNG / Shadowrocket；多客户端通用请选 `raw + REALITY + Vision`。 |
 | **iOS Loon 测 REALITY 显示 `failed`（电脑端正常）** | Loon 默认 `tls-profile=chrome` 指纹与 Xray v26.x REALITY 不兼容（`3x-ui#7142`）。 | 将 Loon 节点参数中的 `tls-profile=chrome` 改为 `tls-profile=chrome147`，或直接复制脚本末尾输出的 Loon 原生配置。 |
+| **3x-ui v3.12+ 落地机 SS-2022 中转连不上（降级 3.11 就通）** | `3x-ui v3.12.0+`（`c3a32c83`）起，无启用客户端的 SS-2022 入站会被注入随机密钥 `/locked` 锁定，不再允许只用单段服务器密码连接（可用 `grep -n '"/locked"' /usr/local/x-ui/bin/config.json` 验真）。 | 在落地机 SS-2022 入站内新建一个不限流量、不过期的已启用客户端，中转机出站密码改为两段拼接 `入站服务器密码:客户端密码`（或直接用本仓库新版 `setup.sh` 自动生成）。 |
 | **v2rayN 开 Tun 导致 CPU 100% / 断网** | 多网卡或系统代理叠加导致路由回环。 | 日常冲浪仅开系统代理；全局需求换用 WFP 驱动级 TUN 客户端。 |
 
 ---
