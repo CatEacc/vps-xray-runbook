@@ -1189,12 +1189,27 @@ if os.path.exists(db_path):
             method = s.get('method', '')
             pwd = s.get('password', '')
             if method and pwd:
-                cred = base64.urlsafe_b64encode(f"{method}:{pwd}".encode()).decode().rstrip('=')
-                print(f"  [{remark}] ss://{cred}@{uri_ip}:{port}#{urllib.parse.quote(remark or f'SS-{port}')}")
-                safe_rk = (remark or f'SS-{port}').replace('"', '\\"')
-                print(f'    [Clash/Mihomo] - {{name: "{safe_rk}", type: ss, server: "{server_ip}", port: {port}, cipher: "{method}", password: "{pwd}", udp: true}}')
-                print(f"    (家宽中转参数: IP={server_ip} | PORT={port} | PASS={pwd})")
-                found += 1
+                if method.startswith('2022-blake3-'):
+                    ss_cls = [cl for cl in (s.get('clients') or []) if cl.get('enable', True) and cl.get('password')]
+                    if ss_cls:
+                        for idx_c, cl in enumerate(ss_cls):
+                            full_pwd = f"{pwd}:{cl['password']}"
+                            lbl = remark if len(ss_cls) == 1 else f"{remark}-{cl.get('email') or idx_c+1}"
+                            cred = base64.urlsafe_b64encode(f"{method}:{full_pwd}".encode()).decode().rstrip('=')
+                            print(f"  [{lbl}] ss://{cred}@{uri_ip}:{port}#{urllib.parse.quote(lbl or f'SS-{port}')}")
+                            safe_rk = (lbl or f'SS-{port}').replace('"', '\\"')
+                            print(f'    [Clash/Mihomo] - {{name: "{safe_rk}", type: ss, server: "{server_ip}", port: {port}, cipher: "{method}", password: "{full_pwd}", udp: true}}')
+                            print(f"    (家宽中转参数: IP={server_ip} | PORT={port} | PASS={full_pwd})")
+                            found += 1
+                    else:
+                        print(f"  [警告] [{remark}] (端口 {port}) 为 SS-2022 入站但无启用客户端，3x-ui v3.12+ 会自动注入 /locked 拒连！请添加启用客户端并使用 服务器密码:客户端密码。")
+                else:
+                    cred = base64.urlsafe_b64encode(f"{method}:{pwd}".encode()).decode().rstrip('=')
+                    print(f"  [{remark}] ss://{cred}@{uri_ip}:{port}#{urllib.parse.quote(remark or f'SS-{port}')}")
+                    safe_rk = (remark or f'SS-{port}').replace('"', '\\"')
+                    print(f'    [Clash/Mihomo] - {{name: "{safe_rk}", type: ss, server: "{server_ip}", port: {port}, cipher: "{method}", password: "{pwd}", udp: true}}')
+                    print(f"    (家宽中转参数: IP={server_ip} | PORT={port} | PASS={pwd})")
+                    found += 1
 
     kv = dict(c.execute("SELECT key, value FROM settings WHERE key IN ('webPort','webBasePath','webListen','webCertFile')").fetchall())
     u_row = c.execute("SELECT username FROM users LIMIT 1").fetchone()
@@ -2190,8 +2205,8 @@ if not any(ob.get('tag') == 'blocked' for ob in outbounds):
 tables = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
 has_clients_tbl = 'clients' in tables and 'client_inbounds' in tables
 
-def sync_v3_client(inb_id, email, client_uuid, client_flow, sub_id):
-    if not (has_clients_tbl and email and client_uuid):
+def sync_v3_client(inb_id, email, client_uuid, client_flow, sub_id, client_pass='', client_method=''):
+    if not (has_clients_tbl and email and (client_uuid or client_pass)):
         return
     now_ms = int(time.time() * 1000)
     col_info = c.execute("PRAGMA table_info(clients)").fetchall()
@@ -2199,8 +2214,8 @@ def sync_v3_client(inb_id, email, client_uuid, client_flow, sub_id):
     if 'uuid' not in col_names:
         return
     defaults = {
-        'email': email, 'uuid': client_uuid, 'password': '', 'flow': client_flow or '',
-        'method': '', 'comment': '', 'sub_id': sub_id, 'tg_id': 0, 'total_gb': 0,
+        'email': email, 'uuid': client_uuid or '', 'password': client_pass or '', 'flow': client_flow or '',
+        'method': client_method or '', 'comment': '', 'sub_id': sub_id, 'tg_id': 0, 'total_gb': 0,
         'limit_ip': 0, 'expiry_time': 0, 'enable': 1, 'reset': 0, 'security': 'auto',
         'created_at': now_ms, 'updated_at': now_ms
     }
@@ -2262,7 +2277,7 @@ def build_batch_clients(prefix, flow_val):
         })
     return out
 
-def upsert_or_reuse_inbound(remark, listen, in_port, proto, settings_obj, stream_obj, tag, client_email=None, client_uuid=None, client_flow="", sub_id="", batch_clients=None):
+def upsert_or_reuse_inbound(remark, listen, in_port, proto, settings_obj, stream_obj, tag, client_email=None, client_uuid=None, client_flow="", sub_id="", batch_clients=None, client_pass="", client_method=""):
     ex = c.execute("SELECT id, remark, protocol, settings, stream_settings, tag FROM inbounds WHERE port=?", (in_port,)).fetchone()
     if ex:
         if ex[2] != proto:
@@ -2281,9 +2296,27 @@ def upsert_or_reuse_inbound(remark, listen, in_port, proto, settings_obj, stream
             for cl in batch_clients:
                 cur_cls.append(cl)
                 c.execute("INSERT INTO client_traffics (inbound_id, enable, email, up, down, expiry_time, total, reset) VALUES (?, 1, ?, 0, 0, 0, 0, 0)", (ex[0], cl['email']))
-                sync_v3_client(ex[0], cl['email'], cl['id'], cl.get('flow', ''), cl.get('subId', secrets.token_hex(8)))
+                sync_v3_client(ex[0], cl['email'], cl.get('id', ''), cl.get('flow', ''), cl.get('subId', secrets.token_hex(8)), cl.get('password', ''), cl.get('method', ''))
             ex_set_str = json.dumps(ex_set, indent=2)
             c.execute("UPDATE inbounds SET enable=1, tag=?, settings=? WHERE id=?", (actual_tag, ex_set_str, ex[0]))
+        elif proto == 'shadowsocks' and str(json.loads(ex[3] or '{}').get('method', '')).startswith('2022-blake3-') and client_pass:
+            ex_set = json.loads(ex[3] or '{}')
+            cur_cls = ex_set.setdefault('clients', [])
+            active_ss = [cl for cl in cur_cls if cl.get('enable', True) and cl.get('password')]
+            if not active_ss:
+                ss_em = unique_email(client_email or f"relay-ss2022-{in_port}")
+                ss_sid = sub_id or secrets.token_hex(8)
+                cur_cls.append({
+                    "method": client_method or "", "password": client_pass, "email": ss_em,
+                    "limitIp": 0, "totalGB": 0, "expiryTime": 0,
+                    "enable": True, "tgId": 0, "subId": ss_sid, "reset": 0
+                })
+                c.execute("INSERT INTO client_traffics (inbound_id, enable, email, up, down, expiry_time, total, reset) VALUES (?, 1, ?, 0, 0, 0, 0, 0)", (ex[0], ss_em))
+                sync_v3_client(ex[0], ss_em, '', '', ss_sid, client_pass, client_method or '')
+                ex_set_str = json.dumps(ex_set, indent=2)
+                c.execute("UPDATE inbounds SET enable=1, tag=?, settings=? WHERE id=?", (actual_tag, ex_set_str, ex[0]))
+            else:
+                c.execute("UPDATE inbounds SET enable=1, tag=? WHERE id=?", (actual_tag, ex[0]))
         else:
             c.execute("UPDATE inbounds SET enable=1, tag=? WHERE id=?", (actual_tag, ex[0]))
         return (ex[0], ex[1], ex[2], ex_set_str, ex[4], actual_tag), True
@@ -2302,10 +2335,10 @@ def upsert_or_reuse_inbound(remark, listen, in_port, proto, settings_obj, stream
     if batch_clients:
         for cl in batch_clients:
             c.execute("INSERT INTO client_traffics (inbound_id, enable, email, up, down, expiry_time, total, reset) VALUES (?, 1, ?, 0, 0, 0, 0, 0)", (inb_id, cl['email']))
-            sync_v3_client(inb_id, cl['email'], cl['id'], cl.get('flow', ''), cl.get('subId', secrets.token_hex(8)))
+            sync_v3_client(inb_id, cl['email'], cl.get('id', ''), cl.get('flow', ''), cl.get('subId', secrets.token_hex(8)), cl.get('password', ''), cl.get('method', ''))
     elif client_email:
         c.execute("INSERT INTO client_traffics (inbound_id, enable, email, up, down, expiry_time, total, reset) VALUES (?, 1, ?, 0, 0, 0, 0, 0)", (inb_id, client_email))
-        sync_v3_client(inb_id, client_email, client_uuid, client_flow, sub_id or secrets.token_hex(8))
+        sync_v3_client(inb_id, client_email, client_uuid, client_flow, sub_id or secrets.token_hex(8), client_pass, client_method)
     return (inb_id, remark, proto, json.dumps(settings_obj), json.dumps(stream_obj), tag), False
 
 def build_link_from_row(rem, in_port, proto, s_str, st_str, client_override=None):
@@ -2352,12 +2385,32 @@ inbound_tag_for_relay = None
 
 if mode == '1' and submode == '3':
     ss_pass = base64.b64encode(os.urandom(32)).decode()
+    ss_cl_pass = base64.b64encode(os.urandom(32)).decode()
+    ss_cl_email = unique_email(f"relay-ss2022-{port}")
+    ss_cl_sid = secrets.token_hex(8)
     tag = f"in-ss-{port}"
-    settings_obj = {"method": "2022-blake3-aes-256-gcm", "password": ss_pass, "network": "tcp,udp", "clients": []}
+    # 3x-ui v3.12.0+ (c3a32c83) locks SS-2022 inbounds with no enabled clients using a random /locked user;
+    # always create an enabled relay client and export serverKey:clientKey so relay outbounds connect cleanly.
+    settings_obj = {
+        "method": "2022-blake3-aes-256-gcm",
+        "password": ss_pass,
+        "network": "tcp,udp",
+        "clients": [{
+            "method": "", "password": ss_cl_pass, "email": ss_cl_email,
+            "limitIp": 0, "totalGB": 0, "expiryTime": 0,
+            "enable": True, "tgId": 0, "subId": ss_cl_sid, "reset": 0
+        }]
+    }
     stream_obj = {"network": "tcp", "security": "none", "sockopt": {"tcpKeepAliveIdle": 120, "tcpKeepAliveInterval": 20}}
-    row_inb, reused = upsert_or_reuse_inbound("Residential-SS2022", "", port, "shadowsocks", settings_obj, stream_obj, tag)
+    row_inb, reused = upsert_or_reuse_inbound(
+        "Residential-SS2022", "", port, "shadowsocks", settings_obj, stream_obj, tag,
+        client_email=ss_cl_email, sub_id=ss_cl_sid, client_pass=ss_cl_pass
+    )
     _, _, _, s_raw, _, _ = row_inb
-    real_pass = json.loads(s_raw or '{}').get('password', ss_pass)
+    s_parsed = json.loads(s_raw or '{}')
+    real_srv_pass = s_parsed.get('password', ss_pass)
+    active_cls = [cl for cl in (s_parsed.get('clients') or []) if cl.get('enable', True) and cl.get('password')]
+    real_pass = f"{real_srv_pass}:{active_cls[0]['password']}" if active_cls else real_srv_pass
     if reused:
         print("REUSED_EXISTING=1")
     print("RESULT_TYPE=RESIDENTIAL_SS")
