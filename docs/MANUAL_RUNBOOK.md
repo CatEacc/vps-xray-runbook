@@ -1,4 +1,4 @@
-# Xray-core & 3x-ui 底层手动运维手册（阶段零 ～ 阶段七）
+# Xray-core & 3x-ui 底层手动运维手册（阶段零 ～ 阶段八）
 
 > 本文档为 [`CatEacc/vps-xray-runbook`](../README.md) 的完整底层原理解析与纯手动配置参考。如果你只想快速部署，直接返回主页运行一键脚本 `setup.sh` 或 `pure.sh` 即可。
 
@@ -41,7 +41,7 @@
   1. **系统底层优化**：同机房机（Swap、BBR、日志收敛、`net.mptcp.enabled = 0`）。
   2. **端口选型**：避开 `80` / `443`（AT&T / Spectrum / Cox 等民用 ISP 普遍拦截），选用 **10000～60000 随机高位端口**（如 `20001`、`30001`、`40001`）。
   3. **定位为后端落地**：在落地机部署 **Shadowsocks-2022 (`2022-blake3-aes-256-gcm`)** 或 VLESS，配合 `nftables` 仅放行前置中转机 IP 连入。
-  4. **驻地真家宽（家用光猫 `/26` 合租 + Windows Hyper-V 母鸡）专项加固**（详见阶段四第 4 节）：
+  4. **驻地真家宽（家用光猫 `/26` 合租 + Windows Hyper-V 母鸡）专项加固**（详见阶段四第 3 节）：
      * 出口拒 `UDP 443`（QUIC）保护光猫 `8,192` 状态表防首包 `1000ms` 重传；关闭 Hyper-V 虚拟网卡有缺陷的 `GRO` 合包；按需屏蔽 `hv_balloon` 防母鸡抽内存。
 
 ---
@@ -104,6 +104,37 @@ ExecStop=/usr/sbin/nft delete table inet smtp_guard
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload && systemctl enable --now smtp-guard.service 2>/dev/null || true
+
+# 3.6 CVE-2026-157840 (ConfusedTCP)：双栈主机零重启独立 nftables 表拦截伪造 127.0.0.6 的外部 ICMPv4 报文（内核 < 7.4 且未全局禁 IPv6 时启用）
+if [ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 0)" != "1" ]; then
+    cat << 'EOF' > /etc/nftables.d/confused-tcp-guard.nft
+table ip confused_tcp_guard
+delete table ip confused_tcp_guard
+table ip confused_tcp_guard {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname != "lo" icmp type destination-unreachable @th,160,32 0x7f000006 counter drop
+    }
+}
+EOF
+    nft -f /etc/nftables.d/confused-tcp-guard.nft 2>/dev/null || true
+    cat << 'EOF' > /etc/systemd/system/confused-tcp-guard.service
+[Unit]
+Description=CVE-2026-157840 ConfusedTCP nftables Guard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/confused-tcp-guard.nft
+ExecStop=/usr/sbin/nft delete table ip confused_tcp_guard
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload && systemctl enable --now confused-tcp-guard.service 2>/dev/null || true
+fi
 
 # 4. 日志上限与内存映射收敛（使用 drop-in 独立文件，不覆盖系统原厂 journald.conf）
 mkdir -p /etc/systemd/journald.conf.d
@@ -544,7 +575,7 @@ systemctl restart x-ui
 ### 方案 2：Cloudflare CDN 优选（推荐 `VLESS + XHTTP + TLS`，默认 `2053` 端口）
 * **定位**：晚高峰抗拥堵兜底、彻底隐藏源站真实 IP、挽救已被阻断但未封全端口的机器。
 * **协议选型**：
-  * **首选 `XHTTP`（`network: "xhttp"`）**：采用标准 HTTP/2 语义 + XMUX 多路复用与随机填充，全面取代传统 WebSocket（过 Cloudflare CDN 时推荐 `mode: "packet-up"` 兼顾 Shadowrocket / v2rayN 全端稳定性，链接附带 `fp=chrome`）；
+  * **首选 `XHTTP`（`network: "xhttp"`）**：采用标准 HTTP/2 语义 + XMUX 多路复用与随机填充，全面取代传统 WebSocket（过 Cloudflare CDN 时推荐 `mode: "packet-up"` 兼顾 Shadowrocket / v2rayN 全端稳定性，链接附带 `fp=chrome`）。新版脚本模式 `[2]` 提供可选的 `ECH + XMUX` 开关（默认关闭 `[y/N]`），仅在确认全部终端已升级至新版 Xray-core 客户端后再按需开启；
   * **兼容备选 `WS`**：仅在需兼容不支持 XHTTP 的老旧/第三方客户端时使用。
 * **小白 5 步保姆级 Cloudflare 后台配置教学**：
   1. **准备域名并托管到 Cloudflare**：将你自己的域名（任意后缀均可）NS 接入 Cloudflare。
@@ -553,7 +584,7 @@ systemctl restart x-ui
      * Type 选 **`A`**，Name 填子域（例如 `cf`，对应完整域名 `cf.example.com`），IPv4 address 填你的 **VPS 真实 IP**，**Proxy status 必须打开橙色云朵（Proxied）**。
   3. **设置 SSL/TLS 加密模式（最容易出错！）**：
      * 进入 **SSL/TLS → Overview**，若当前为新版默认的「自动 SSL/TLS」，点击 **「配置 (Configure) → 自定义 SSL/TLS」** 后将加密模式设为 **`Full`（完全）**。
-     * ⚠️ **不要选 `Flexible`**（会无限重定向或连不上）；**使用脚本自动生成的自签证书时也不要选 `Full (Strict)`**（否则 CF 回源校验不通过，直接报 `526`）。
+     * [注意] **不要选 `Flexible`**（会无限重定向或连不上）；**使用脚本自动生成的自签证书时也不要选 `Full (Strict)`**（否则 CF 回源校验不通过，直接报 `526`）。
      * 如需使用最高安全等级 **`Full (Strict)`**，请自行用 `acme.sh` 或 Cloudflare 后台 **SSL/TLS → Origin Server** 签发源站证书替换自签证书。
   4. **确认端口与网络开关**：
      * Cloudflare 免费版支持代理的 **HTTPS 回源端口**仅限：`443`、`2053`（脚本默认）、`2083`、`2087`、`2096`、`8443`；请确保云厂商安全组/防火墙已放行所选 TCP 端口。
@@ -713,7 +744,7 @@ systemctl is-active x-ui chrony && ss -tulnp | grep -E '443|2053|8443'
 | **2. 服务端回国反向流量** | 境外 VPS 回连大陆 IP | 置顶 `IPOnDemand` + `geoip:cn` / `geoip:private` 熔断出站 |
 | **3. 裸跑 TLS-in-TLS** | `raw + REALITY` 未开 Vision | 推荐 `raw + REALITY + xtls-rprx-vision` 或 `XHTTP + REALITY` |
 | **4. 同端口多协议证书矛盾** | TCP 443 REALITY 与 UDP 443 Hy2 返回不同证书 | 同机部署时错开 Hy2 监听端口（如 UDP `8443` + 端口跳跃） |
-| **5. Linux MPTCP 攻击面** | Go 1.24+ 默认开启 MPTCP | 系统 `net.mptcp.enabled = 0` + Xray `v26.11.9` 默认禁用双保险 |
+| **5. Linux MPTCP 攻击面** | Go 1.24+ 默认开启 MPTCP | 系统 `net.mptcp.enabled = 0` + Xray `v26.11.9+`（当前锁定 `v26.12.31`）默认禁用双保险 |
 | **6. 裸 IP 证书 CT 日志泄露** | 3x-ui 默认 `acme.sh` 签 6 天期裸 IP 证书 | 拔除裸 IP 续签，面板使用 `127.0.0.1` 本地自签证书 |
 | **7. 入站未开嗅探漏放 BT** | 住宅 IP 下载 BT 触发 DMCA 投诉 | 全入站开启 `sniffing (enabled=true, routeOnly=true)` + 拦截 `bittorrent` |
 
@@ -724,7 +755,7 @@ systemctl is-active x-ui chrony && ss -tulnp | grep -E '443|2053|8443'
 ### 1. Xray v26.x 后量子握手与客户端兼容
 - **后量子密钥交换**：`Xray v26.6.27+` 与 `v26.11.9` 原生支持 `X25519MLKEM768` 后量子握手；搭配支持后量子密钥交换的 REALITY SNI 时：
   - **Mihomo / FlClash / Clash Party**：必须在节点 `reality-opts:` 下显式添加 `support-x25519mlkem768: true`，否则握手会报 `REALITY authentication failed`（界面显示 Timeout）。
-  - **iOS Shadowrocket（小火箭）**：必须更新到 App Store 最新版，老版本会出现“测速有延迟但打不开任何网页”。
+  - **iOS / Mac Shadowrocket（小火箭）**：必须更新到 App Store 最新版；老版本连 `Xray v26.12.x` 时即使服务端已配 `minClientVer: "1.0.0"` 且 TCPing 有延迟，仍可能出现 REALITY 握手失败（报 `ERR_TUNNEL_CONNECTION_FAILED` 或打不开网页）。若存量终端暂无法升级客户端，服务端可先保留 `Xray v26.6.27`。
   - **iOS Loon**：节点参数 `tls-profile=chrome` 须改为 `tls-profile=chrome147`（或直接复制脚本输出的 Loon 原生单行配置）。
 - **`xray x25519` 输出格式变更**：`Xray v26.11.9` 的公钥字段由旧版 `Public key:` 改为 `Password (PublicKey):`，编写自动化脚本提取公钥时须同时兼容两种字段名。
 - **`allowInsecure` 彻底移除**：`Xray v26.11.9+` 已删除 `allowInsecure` 字段，配置中残留该字段会导致核心直接启动失败；自签证书须改用 `pcs`（`pinnedPeerCertSha256`）或切正规 ACME 证书 / REALITY。
