@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/CatEacc/vps-xray-runbook?style=flat-square&color=10b981&label=Release)](https://github.com/CatEacc/vps-xray-runbook/releases)
 [![Stars](https://img.shields.io/github/stars/CatEacc/vps-xray-runbook?style=flat-square&color=06b6d4&label=Stars)](https://github.com/CatEacc/vps-xray-runbook/stargazers)
-[![Xray-core](https://img.shields.io/badge/Xray--core-v26.12.22-3b82f6?style=flat-square)](https://github.com/XTLS/Xray-core/releases)
+[![Xray-core](https://img.shields.io/badge/Xray--core-v26.12.31-3b82f6?style=flat-square)](https://github.com/XTLS/Xray-core/releases)
 [![3x-ui](https://img.shields.io/badge/3x--ui-v3.13.0-10b981?style=flat-square)](https://github.com/MHSanaei/3x-ui/releases)
 [![CI Check](https://img.shields.io/github/actions/workflow/status/CatEacc/vps-xray-runbook/ci.yml?style=flat-square&label=CI)](https://github.com/CatEacc/vps-xray-runbook/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](../LICENSE)
@@ -67,7 +67,7 @@ npx skills add CatEacc/vps-xray-runbook
 | Feature | `setup.sh` (3x-ui Panel) | `pure.sh` (Panel-Free JSON) |
 | :--- | :--- | :--- |
 | **Target OS** | Debian 11/12/13, Ubuntu 20.04/22.04/24.04 | Debian, Ubuntu, Alpine Linux (OpenRC) |
-| **Core Stack** | Xray-core v26.12.22 + 3x-ui v3.13.0 | Native Xray-core v26.12.22 only |
+| **Core Stack** | Xray-core v26.12.31 + 3x-ui v3.13.0 | Native Xray-core v26.12.31 only |
 | **Protocols** | VLESS REALITY Vision, VLESS XHTTP (TLS/CDN), Hysteria2 (`pinSHA256`) | VLESS REALITY Vision, VLESS Encryption (`ML-KEM-768`), VLESS XHTTP (REALITY / CF CDN), Shadowsocks 2022 |
 | **Multi-User & Relay** | 1-50 users on the same port; per-user SOCKS5/HTTP residential relay | 1-50 users on the same port; per-user residential relay without Hijacking direct users |
 | **SNI Selection** | 9-region non-Cloudflare audited pool + live TLS 1.3 / X25519 / H2 / RTT probe | Same 9-region non-Cloudflare audited pool + live probe |
