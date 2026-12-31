@@ -353,6 +353,7 @@ VLESS_ENC_AUTH="${VLESS_ENC_AUTH:-x25519}"
 CF_DOMAIN="cf.example.com"
 CF_OPT_HOST="www.visa.com.hk"
 CF_ORIGIN_GUARD="${CF_ORIGIN_GUARD:-n}"
+CF_ECH_XMUX="${CF_ECH_XMUX:-n}"
 ENABLE_RELAY="n"
 RES_IP=""
 RES_PORT=""
@@ -983,6 +984,9 @@ case "$MODE" in
         printf "  ${GREEN}-> 已选定 CF 优选入口:${R} ${WHITE}%s${R} ${DIM}(Host/SNI 保持 %s 不变)${R}\n" "$CF_OPT_HOST" "$CF_DOMAIN"
         read -rp "$(printf "  ${YELLOW}是否给回源端口 %s 开启 Cloudflare 官方 IP 白名单防扫 (nftables 拒绝非 CF 直连扫描)？[y/N]: ${R}")" CF_ORIGIN_GUARD
         CF_ORIGIN_GUARD="${CF_ORIGIN_GUARD:-n}"
+        printf "  ${DIM}[提示] ECH+XMUX 单连接极限隐身需最新版 Xray v26+ 客户端(v2rayN/v2rayNG)，老版小火箭/旧客户端不支持会连不上，且单连接多线程测速略降；小白请直接回车跳过。${R}\n"
+        read -rp "$(printf "  ${YELLOW}是否开启 ECH + XMUX 单连接极限隐身 (maxConnections=1)？[y/N]: ${R}")" CF_ECH_XMUX
+        CF_ECH_XMUX="${CF_ECH_XMUX:-n}"
         prompt_multi_clients "CF-VLESS-XHTTP-TLS"
         prompt_relay_ss
         ;;
@@ -1813,7 +1817,7 @@ fi
 
 install -m 600 /dev/null "$PURE_RESULT_FILE"
 MODE="$MODE" SUBMODE="$SUBMODE" LISTEN_PORT="$LISTEN_PORT" REALITY_SNI="$REALITY_SNI" REALITY_SELF_STEAL="$REALITY_SELF_STEAL" \
-ENABLE_MLDSA65="$ENABLE_MLDSA65" ENABLE_ANTISTEAL="${ENABLE_ANTISTEAL:-n}" VLESS_ENC_AUTH="${VLESS_ENC_AUTH:-x25519}" CF_DOMAIN="$CF_DOMAIN" ENABLE_RELAY="$ENABLE_RELAY" \
+ENABLE_MLDSA65="$ENABLE_MLDSA65" ENABLE_ANTISTEAL="${ENABLE_ANTISTEAL:-n}" VLESS_ENC_AUTH="${VLESS_ENC_AUTH:-x25519}" CF_DOMAIN="$CF_DOMAIN" CF_ECH_XMUX="${CF_ECH_XMUX:-n}" ENABLE_RELAY="$ENABLE_RELAY" \
 RES_PROTO="${RES_PROTO:-ss}" RES_IP="$RES_IP" RES_PORT="$RES_PORT" RES_USER="${RES_USER:-}" RES_SS_PASS="$RES_SS_PASS" XRAY_BUF="$XRAY_BUF" \
 NODE_PREFIX="${NODE_PREFIX:-}" CLIENT_COUNT="${CLIENT_COUNT:-1}" CLIENT_REMARKS="${CLIENT_REMARKS:-}" \
 SERVER_IP="$SERVER_IP" XRAY_BIN="$XRAY_BIN" XRAY_CFG="$XRAY_CFG" python3 - << 'GENPY' > "$PURE_RESULT_FILE"
@@ -1828,6 +1832,7 @@ use_pq = os.environ.get("ENABLE_MLDSA65", "n").lower() == "y"
 use_antisteal = os.environ.get("ENABLE_ANTISTEAL", "n").lower() == "y"
 vless_enc_auth = (os.environ.get("VLESS_ENC_AUTH", "x25519") or "x25519").strip().lower()
 cf_domain = os.environ["CF_DOMAIN"]
+cf_ech_xmux = os.environ.get("CF_ECH_XMUX", "n").strip().lower() == "y"
 relay_on = os.environ.get("ENABLE_RELAY", "n").lower() == "y"
 res_proto = (os.environ.get("RES_PROTO") or "ss").strip().lower()
 res_ip = os.environ["RES_IP"].strip()
@@ -2151,8 +2156,9 @@ elif mode == "2":
     _cf_xh = (reused_inb.get("streamSettings", {}).get("xhttpSettings", {}) if reused_inb is not None else {})
     _cf_path = urllib.parse.quote(_cf_xh.get("path") or "/vless-xhttp", safe="")
     _cf_mode = urllib.parse.quote(_cf_xh.get("mode") or "packet-up", safe="")
+    _ech_q = "&ech=cloudflare-ech.com%2Bhttps%3A%2F%2Fdns.alidns.com%2Fdns-query&extra=%7B%22xmux%22%3A%7B%22maxConnections%22%3A1%7D%7D" if cf_ech_xmux else ""
     for c in batch:
-        lnk = f"vless://{c['id']}@{cf_domain}:{port}?type=xhttp&path={_cf_path}&mode={_cf_mode}&encryption=none&security=tls&sni={cf_domain}&host={cf_domain}&alpn=h2&fp=chrome#{urllib.parse.quote(c['email'])}"
+        lnk = f"vless://{c['id']}@{cf_domain}:{port}?type=xhttp&path={_cf_path}&mode={_cf_mode}&encryption=none&security=tls&sni={cf_domain}&host={cf_domain}&alpn=h2&fp=chrome{_ech_q}#{urllib.parse.quote(c['email'])}"
         share_items.append((c["email"], lnk))
     share_link = share_items[0][1] if len(share_items) == 1 else ""
     print("RESULT_TYPE=LINK")
