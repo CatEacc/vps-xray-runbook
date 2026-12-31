@@ -2,7 +2,7 @@
 # ==============================================================================
 # CatEacc 生产级纯原生 Xray-core 无面板手搓 JSON 一键部署脚本 (pure.sh)
 # 仓库: https://github.com/CatEacc/vps-xray-runbook
-# 核心: Xray-core v26.12.22 (零面板 ~25MB 内存 | 标准 /usr/local/etc/xray/config.json)
+# 核心: Xray-core v26.12.31 (零面板 ~25MB 内存 | 标准 /usr/local/etc/xray/config.json)
 # 规范: 100% 对齐 Project X / RPRX 官方文档 (XHTTP / Vision REALITY / mldsa65 / VLESS Encryption / SS-2022)
 # ==============================================================================
 set -euo pipefail
@@ -18,7 +18,7 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
-XRAY_VERSION="v26.12.22"
+XRAY_VERSION="v26.12.31"
 XRAY_BIN="/usr/local/bin/xray"
 XRAY_CFG="/usr/local/etc/xray/config.json"
 XRAY_SHARE="/usr/local/share/xray"
@@ -48,7 +48,7 @@ SERVER_IP=$(printf "%s" "$SERVER_IP" | tr -d '[:space:]')
 [[ "$SERVER_IP" =~ ^[0-9a-fA-F.:]+$ ]] || SERVER_IP="YOUR_SERVER_IP"
 
 SCRIPT_VER=$(curl -fsSm 2 https://api.github.com/repos/CatEacc/vps-xray-runbook/releases/latest 2>/dev/null | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n 1 | cut -d'"' -f4 || true)
-SCRIPT_VER="${SCRIPT_VER:-v1.5.0}"
+SCRIPT_VER="${SCRIPT_VER:-v1.5.1}"
 
 print_cateacc_logo() {
     awk -v stops="0,245,212;0,187,249;155,93,229;241,91,181;255,94,91;255,159,28" -v esc="$ESC" -v rs="$R" -v bd="$B" '
@@ -1602,7 +1602,7 @@ if [ "$MODE" = "3" ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 阶段二：安装官方 Xray-core v26.12.22（纯无面板 systemd 服务）
+# 阶段二：安装官方 Xray-core v26.12.31（纯无面板 systemd 服务）
 # ------------------------------------------------------------------------------
 echo "[3/4] 安装官方 Xray-core ${XRAY_VERSION} (${ARCH_INFO}) 与 systemd 守护进程..."
 case "$ARCH_INFO" in
