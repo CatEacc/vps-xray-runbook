@@ -2992,11 +2992,90 @@ if [ -n "${SETUP_RESULT_FILE:-}" ] && [ -f "$SETUP_RESULT_FILE" ]; then
         fi
     fi
     if grep -q "^CLASH_YAML_ITEM=" "$SETUP_RESULT_FILE"; then
-        printf "\n  ${CYAN}【Clash / Mihomo 节点配置（直接复制贴入 proxies，可搭配 vps-clash-runbook 零泄露分流）】：${R}\n"
+        printf "\n  ${CYAN}【Clash / Mihomo 节点配置（单行片段，可贴入已有配置 proxies）】：${R}\n"
+        _mihomo_lines=()
         while IFS=$'\t' read -r _cem _cy; do
             [ -z "$_cy" ] && continue
             printf "  ${WHITE}%s${R}\n" "$_cy"
+            _mihomo_lines+=("$_cy")
         done < <(grep "^CLASH_YAML_ITEM=" "$SETUP_RESULT_FILE")
+        if [ "${#_mihomo_lines[@]}" -gt 0 ] && command -v python3 >/dev/null 2>&1; then
+            _mihomo_b64=$(printf '%s\n' "${_mihomo_lines[@]}" | python3 -c '
+import sys, re, gzip, base64, pathlib
+lines = [l.strip() for l in sys.stdin if l.strip()]
+names = []
+for l in lines:
+    m = re.search(r"name:\s*\"([^\"]+)\"", l)
+    if m: names.append(m.group(1))
+proxies_block = "\n".join("  " + l for l in lines)
+names_block = "\n".join(f"      - \"{n}\"" for n in names)
+yaml_txt = f"""mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: warning
+ipv6: false
+unified-delay: true
+sniffer:
+  enable: true
+  sniff:
+    HTTP: {{ports: [80, 8080-8880]}}
+    TLS: {{ports: [443, 8443]}}
+    QUIC: {{ports: [443, 8443]}}
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  respect-rules: true
+  default-nameserver: [223.5.5.5, 119.29.29.29]
+  proxy-server-nameserver: [223.5.5.5, 119.29.29.29]
+  nameserver: [https://1.1.1.1/dns-query, https://8.8.8.8/dns-query]
+  nameserver-policy:
+    "geosite:cn,private": [223.5.5.5, 119.29.29.29]
+proxies:
+{proxies_block}
+proxy-groups:
+  - name: "PROXY"
+    type: select
+    proxies:
+{names_block}
+      - DIRECT
+rule-providers:
+  cn_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.mrs"
+    path: ./ruleset/cn_domain.mrs
+    interval: 86400
+  cn_ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.mrs"
+    path: ./ruleset/cn_ip.mrs
+    interval: 86400
+rules:
+  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT
+  - DOMAIN-KEYWORD,stun.,REJECT
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+  - GEOIP,LAN,DIRECT,no-resolve
+  - RULE-SET,cn_domain,DIRECT
+  - RULE-SET,cn_ip,DIRECT
+  - MATCH,PROXY
+"""
+out_p = pathlib.Path("/root/mihomo-config.yaml")
+out_p.write_text(yaml_txt, encoding="utf-8")
+out_p.chmod(0o600)
+print(base64.b64encode(gzip.compress(yaml_txt.encode("utf-8"), compresslevel=9)).decode("ascii"))
+' 2>/dev/null || true)
+            if [ -n "$_mihomo_b64" ]; then
+                printf "\n  ${GREEN}【Mihomo / FlClash / Bettbox 完整零泄露配置（已存至 /root/mihomo-config.yaml）】：${R}\n"
+                printf "  ${DIM}提示: 客户端若直接导入 vless:// 超时或不认二维码，复制下方一行到本机终端回车，桌面 1 秒生成完整 .yaml 后选「文件」导入：${R}\n"
+                printf "  ${YELLOW}[Windows PowerShell]${R}\n  ${WHITE}\$b=[Convert]::FromBase64String('%s');\$gz=New-Object IO.Compression.GzipStream((New-Object IO.MemoryStream(,\$b)),[IO.Compression.CompressionMode]::Decompress);[IO.File]::WriteAllText(\"\$HOME\\Desktop\\mihomo-config.yaml\",(New-Object IO.StreamReader(\$gz,[Text.Encoding]::UTF8)).ReadToEnd(),(New-Object Text.UTF8Encoding(\$false)));Write-Host \"Saved: \$HOME\\Desktop\\mihomo-config.yaml\"${R}\n" "$_mihomo_b64"
+                printf "  ${YELLOW}[macOS / Linux]${R}\n  ${WHITE}printf '%%s' '%s' | base64 -d | gunzip > ~/Desktop/mihomo-config.yaml && echo \"Saved: ~/Desktop/mihomo-config.yaml\"${R}\n" "$_mihomo_b64"
+            fi
+        fi
     fi
     if grep -q "^LOON_ITEM=" "$SETUP_RESULT_FILE"; then
         printf "\n  ${CYAN}【Loon 原生节点配置（已适配 Xray v26 REALITY，直接贴入 [Proxy]）】：${R}\n"
@@ -3038,11 +3117,90 @@ elif [ -n "$HY2_LINK" ]; then
     fi
 fi
 if [ -n "${HY2_CLASH_FILE:-}" ] && [ -s "$HY2_CLASH_FILE" ]; then
-    printf "\n  ${CYAN}【Clash / Mihomo 节点配置（直接复制贴入 proxies，可搭配 vps-clash-runbook 零泄露分流）】：${R}\n"
+    printf "\n  ${CYAN}【Clash / Mihomo 节点配置（单行片段，可贴入已有配置 proxies）】：${R}\n"
+    _hy2_mihomo_lines=()
     while IFS= read -r _hcy; do
         [ -z "$_hcy" ] && continue
         printf "  ${WHITE}%s${R}\n" "$_hcy"
+        _hy2_mihomo_lines+=("$_hcy")
     done < "$HY2_CLASH_FILE"
+    if [ "${#_hy2_mihomo_lines[@]}" -gt 0 ] && command -v python3 >/dev/null 2>&1; then
+        _hy2_mihomo_b64=$(printf '%s\n' "${_hy2_mihomo_lines[@]}" | python3 -c '
+import sys, re, gzip, base64, pathlib
+lines = [l.strip() for l in sys.stdin if l.strip()]
+names = []
+for l in lines:
+    m = re.search(r"name:\s*\"([^\"]+)\"", l)
+    if m: names.append(m.group(1))
+proxies_block = "\n".join("  " + l for l in lines)
+names_block = "\n".join(f"      - \"{n}\"" for n in names)
+yaml_txt = f"""mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: warning
+ipv6: false
+unified-delay: true
+sniffer:
+  enable: true
+  sniff:
+    HTTP: {{ports: [80, 8080-8880]}}
+    TLS: {{ports: [443, 8443]}}
+    QUIC: {{ports: [443, 8443]}}
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  respect-rules: true
+  default-nameserver: [223.5.5.5, 119.29.29.29]
+  proxy-server-nameserver: [223.5.5.5, 119.29.29.29]
+  nameserver: [https://1.1.1.1/dns-query, https://8.8.8.8/dns-query]
+  nameserver-policy:
+    "geosite:cn,private": [223.5.5.5, 119.29.29.29]
+proxies:
+{proxies_block}
+proxy-groups:
+  - name: "PROXY"
+    type: select
+    proxies:
+{names_block}
+      - DIRECT
+rule-providers:
+  cn_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.mrs"
+    path: ./ruleset/cn_domain.mrs
+    interval: 86400
+  cn_ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.mrs"
+    path: ./ruleset/cn_ip.mrs
+    interval: 86400
+rules:
+  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT
+  - DOMAIN-KEYWORD,stun.,REJECT
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+  - GEOIP,LAN,DIRECT,no-resolve
+  - RULE-SET,cn_domain,DIRECT
+  - RULE-SET,cn_ip,DIRECT
+  - MATCH,PROXY
+"""
+out_p = pathlib.Path("/root/mihomo-hy2-config.yaml")
+out_p.write_text(yaml_txt, encoding="utf-8")
+out_p.chmod(0o600)
+print(base64.b64encode(gzip.compress(yaml_txt.encode("utf-8"), compresslevel=9)).decode("ascii"))
+' 2>/dev/null || true)
+        if [ -n "$_hy2_mihomo_b64" ]; then
+            printf "\n  ${GREEN}【Mihomo / FlClash / Bettbox 完整零泄露配置（已存至 /root/mihomo-hy2-config.yaml）】：${R}\n"
+            printf "  ${DIM}提示: 复制下方一行到本机终端回车，桌面 1 秒生成完整 .yaml 后选「文件」导入：${R}\n"
+            printf "  ${YELLOW}[Windows PowerShell]${R}\n  ${WHITE}\$b=[Convert]::FromBase64String('%s');\$gz=New-Object IO.Compression.GzipStream((New-Object IO.MemoryStream(,\$b)),[IO.Compression.CompressionMode]::Decompress);[IO.File]::WriteAllText(\"\$HOME\\Desktop\\mihomo-hy2-config.yaml\",(New-Object IO.StreamReader(\$gz,[Text.Encoding]::UTF8)).ReadToEnd(),(New-Object Text.UTF8Encoding(\$false)));Write-Host \"Saved: \$HOME\\Desktop\\mihomo-hy2-config.yaml\"${R}\n" "$_hy2_mihomo_b64"
+            printf "  ${YELLOW}[macOS / Linux]${R}\n  ${WHITE}printf '%%s' '%s' | base64 -d | gunzip > ~/Desktop/mihomo-hy2-config.yaml && echo \"Saved: ~/Desktop/mihomo-hy2-config.yaml\"${R}\n" "$_hy2_mihomo_b64"
+        fi
+    fi
     rm -f "$HY2_CLASH_FILE"
 fi
 echo -e "${CYAN}══════════════════════════════════════════════════════════════════"
