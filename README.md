@@ -2,6 +2,8 @@
 
 # vps-xray-runbook
 
+**简体中文** · [English](docs/README_EN.md)
+
 [![Release](docs/badges/release.svg)](https://github.com/CatEacc/vps-xray-runbook/releases)
 [![Xray-core](docs/badges/xray-core.svg)](https://github.com/XTLS/Xray-core/releases)
 [![3x-ui](docs/badges/3x-ui.svg)](https://github.com/MHSanaei/3x-ui/releases)
