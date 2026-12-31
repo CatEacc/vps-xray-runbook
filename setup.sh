@@ -223,6 +223,7 @@ REALITY_SELF_STEAL="0"
 CF_DOMAIN="cf.example.com"
 CF_OPT_HOST="www.visa.com.hk"
 CF_ORIGIN_GUARD="${CF_ORIGIN_GUARD:-n}"
+CF_ECH_XMUX="${CF_ECH_XMUX:-n}"
 
 setup_reality_self_steal_caddy() {
     local domain="$1"
@@ -987,6 +988,9 @@ case "$MODE" in
         printf "  ${GREEN}-> 已选定 CF 优选入口:${R} ${WHITE}%s${R} ${DIM}(Host/SNI 保持 %s 不变)${R}\n" "$CF_OPT_HOST" "$CF_DOMAIN"
         read -rp "$(printf "  ${YELLOW}是否给回源端口 %s 开启 Cloudflare 官方 IP 白名单防扫 (nftables 拒绝非 CF 直连扫描)？[y/N]: ${R}")" CF_ORIGIN_GUARD
         CF_ORIGIN_GUARD="${CF_ORIGIN_GUARD:-n}"
+        printf "  ${DIM}[提示] ECH+XMUX 单连接极限隐身需最新版 Xray v26+ 客户端(v2rayN/v2rayNG)，老版小火箭/旧客户端不支持会连不上，且单连接多线程测速略降；小白请直接回车跳过。${R}\n"
+        read -rp "$(printf "  ${YELLOW}是否开启 ECH + XMUX 单连接极限隐身 (maxConnections=1)？[y/N]: ${R}")" CF_ECH_XMUX
+        CF_ECH_XMUX="${CF_ECH_XMUX:-n}"
         prompt_multi_clients "CF-VLESS-XHTTP-TLS"
         read -rp "$(printf "  ${YELLOW}是否给这批新客户绑定后端家宽 / 住宅代理落地？[y/N]: ${R}")" ENABLE_RELAY
         ENABLE_RELAY="${ENABLE_RELAY:-n}"
@@ -2173,7 +2177,7 @@ SETUP_RESULT_FILE="${SCRIPT_TMPDIR}/setup_result.txt"
 install -m 600 /dev/null "$SETUP_RESULT_FILE"
 XRAY_BUF=$([ "${MEM_MB:-1000}" -le 700 ] && echo 32 || echo 64) \
 MODE="$MODE" REALITY_SUBMODE="$REALITY_SUBMODE" LISTEN_PORT="$LISTEN_PORT" \
-REALITY_SNI="$REALITY_SNI" REALITY_SELF_STEAL="$REALITY_SELF_STEAL" CF_DOMAIN="$CF_DOMAIN" CF_OPT_HOST="${CF_OPT_HOST:-}" SERVER_IP="$SERVER_IP" \
+REALITY_SNI="$REALITY_SNI" REALITY_SELF_STEAL="$REALITY_SELF_STEAL" CF_DOMAIN="$CF_DOMAIN" CF_OPT_HOST="${CF_OPT_HOST:-}" CF_ECH_XMUX="${CF_ECH_XMUX:-n}" SERVER_IP="$SERVER_IP" \
 ENABLE_RELAY="$ENABLE_RELAY" RES_PROTO="${RES_PROTO:-ss}" RES_IP="$RES_IP" RES_PORT="$RES_PORT" RES_USER="${RES_USER:-}" RES_SS_PASS="$RES_SS_PASS" \
 NODE_PREFIX="${NODE_PREFIX:-}" CLIENT_COUNT="${CLIENT_COUNT:-1}" CLIENT_REMARKS="${CLIENT_REMARKS:-}" \
 XRAY_BIN="$XRAY_BIN" \
@@ -2188,6 +2192,7 @@ sni = os.environ['REALITY_SNI']
 self_steal = os.environ.get('REALITY_SELF_STEAL', '0') == '1'
 cf_domain = os.environ['CF_DOMAIN']
 cf_opt_host = os.environ.get('CF_OPT_HOST', '').strip().strip('[]')
+cf_ech_xmux = os.environ.get('CF_ECH_XMUX', 'n').strip().lower() == 'y'
 server_ip = os.environ['SERVER_IP']
 enable_relay = os.environ['ENABLE_RELAY'].lower() == 'y'
 res_proto = (os.environ.get('RES_PROTO') or 'ss').strip().lower()
@@ -2419,7 +2424,8 @@ def build_link_from_row(rem, in_port, proto, s_str, st_str, client_override=None
                 xh = st.get('xhttpSettings', {})
                 p_enc = urllib.parse.quote(xh.get('path', '/vless-xhttp'), safe='')
                 xm = xh.get('mode', 'packet-up')
-                return 'LINK', f"vless://{u}@{host_v}:{in_port}?type=xhttp&path={p_enc}&mode={xm}&host={host_v}&security=tls&sni={host_v}&alpn=h2&fp=chrome#{r_enc}"
+                ech_q = '&ech=cloudflare-ech.com%2Bhttps%3A%2F%2Fdns.alidns.com%2Fdns-query&extra=%7B%22xmux%22%3A%7B%22maxConnections%22%3A1%7D%7D' if cf_ech_xmux else ''
+                return 'LINK', f"vless://{u}@{host_v}:{in_port}?type=xhttp&path={p_enc}&mode={xm}&host={host_v}&security=tls&sni={host_v}&alpn=h2&fp=chrome{ech_q}#{r_enc}"
             p_enc = urllib.parse.quote(st.get('wsSettings', {}).get('path', '/'), safe='')
             return 'LINK', f"vless://{u}@{host_v}:{in_port}?type={net}&path={p_enc}&host={host_v}&security=tls&sni={host_v}&fp=chrome#{r_enc}"
     return '', ''
