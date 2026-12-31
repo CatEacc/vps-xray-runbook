@@ -1222,16 +1222,20 @@ if os.path.exists(db_path):
                         fl = f"&flow={flow}" if flow else ""
                         link = f"vless://{u}@{uri_ip}:{port}?type=tcp&security=reality&pbk={pbk}&fp=chrome&sni={sni}&sid={sid}&spx=%2F{fl}{pq_str}#{r_enc}"
                     print(f"  [{label}] {link}")
-                    if net != 'xhttp':
-                        safe_lb = (label or f'VLESS-{port}').replace('"', '\\"')
-                        fl_y = f", flow: {flow}" if flow else ""
-                        print(f'    [Clash/Mihomo] - {{name: "{safe_lb}", type: vless, server: "{server_ip}", port: {port}, uuid: "{u}", udp: true, tls: true{fl_y}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
+                    safe_lb = (label or f'VLESS-{port}').replace('"', '\\"')
+                    if net == 'xhttp':
+                        xh_c = st.get('xhttpSettings', {})
+                        xh_p = json.dumps(xh_c.get('path', '/vless-xhttp'), ensure_ascii=False)
+                        xh_m = json.dumps(xh_c.get('mode', 'auto'), ensure_ascii=False)
+                        clash_extra = f", network: xhttp, xhttp-opts: {{path: {xh_p}, mode: {xh_m}}}"
+                    else:
+                        clash_extra = f", flow: {flow}" if flow else ""
+                    print(f'    [Clash/Mihomo] - {{name: "{safe_lb}", type: vless, server: "{server_ip}", port: {port}, uuid: "{u}", udp: true, tls: true{clash_extra}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
                     print_qr(link)
                     if export_v6:
                         link_v6 = link.replace(f"@{uri_ip}:{port}?", f"@[{server_ipv6}]:{port}?", 1) + "-v6%E5%A4%87%E7%94%A8%E5%85%A5%E5%8F%A3"
                         print(f"  [{label}-v6备用入口] {link_v6}")
-                        if net != 'xhttp':
-                            print(f'    [Clash/Mihomo] - {{name: "{safe_lb}-v6备用入口", type: vless, server: "{server_ipv6}", port: {port}, uuid: "{u}", udp: true, tls: true{fl_y}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
+                        print(f'    [Clash/Mihomo] - {{name: "{safe_lb}-v6备用入口", type: vless, server: "{server_ipv6}", port: {port}, uuid: "{u}", udp: true, tls: true{clash_extra}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
                     found += 1
                 elif sec == 'tls':
                     sni = st.get('tlsSettings', {}).get('serverName', server_ip)
@@ -2578,7 +2582,12 @@ elif mode == '1':
         _, cl_link = build_link_from_row(rem_actual, port, proto_actual, s_raw, st_raw, client_override=cl)
         em_clean = cl['email'].replace('\t', ' ').replace('\r', '').replace('\n', '')
         print(f"SHARE_LINK_ITEM={em_clean}\t{cl_link}")
-        if _st_act.get('network', net) != 'xhttp':
+        if _st_act.get('network', net) == 'xhttp':
+            _xh_act = _st_act.get('xhttpSettings', {})
+            _xh_p = json.dumps(_xh_act.get('path', '/vless-xhttp'), ensure_ascii=False)
+            _xh_m = json.dumps(_xh_act.get('mode', 'auto'), ensure_ascii=False)
+            print(f'CLASH_YAML_ITEM={em_clean}\t- {{name: {json.dumps(em_clean, ensure_ascii=False)}, type: vless, server: "{server_ip}", port: {port}, uuid: "{cl["id"]}", udp: true, tls: true, network: xhttp, xhttp-opts: {{path: {_xh_p}, mode: {_xh_m}}}, servername: "{_sni_act}", reality-opts: {{public-key: "{_pbk_act}", short-id: "{_sid_act}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
+        else:
             fl_y = f", flow: {cl.get('flow')}" if cl.get('flow') else ""
             print(f'CLASH_YAML_ITEM={em_clean}\t- {{name: {json.dumps(em_clean, ensure_ascii=False)}, type: vless, server: "{server_ip}", port: {port}, uuid: "{cl["id"]}", udp: true, tls: true{fl_y}, servername: "{_sni_act}", reality-opts: {{public-key: "{_pbk_act}", short-id: "{_sid_act}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
             loon_nm = em_clean.replace('=', '-').replace(',', '-')

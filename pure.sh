@@ -1163,6 +1163,12 @@ for inb in cfg.get("inbounds", []):
                     safe_nm = cl_label.replace('"', '\\"')
                     fl_part = f", flow: {flow}" if flow else ""
                     clash_line = f'- {{name: "{safe_nm}", type: vless, server: "{ip}", port: {port}, uuid: "{uid}", udp: true, tls: true{fl_part}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}'
+                elif net == "xhttp":
+                    safe_nm = cl_label.replace('"', '\\"')
+                    xh_c = st.get("xhttpSettings", {})
+                    xh_p = json.dumps(xh_c.get("path", "/vless-xhttp"), ensure_ascii=False)
+                    xh_m = json.dumps(xh_c.get("mode", "auto"), ensure_ascii=False)
+                    clash_line = f'- {{name: "{safe_nm}", type: vless, server: "{ip}", port: {port}, uuid: "{uid}", udp: true, tls: true, network: xhttp, xhttp-opts: {{path: {xh_p}, mode: {xh_m}}}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}'
             elif sec == "tls":
                 host = st.get("tlsSettings", {}).get("serverName") or m_tag.get("host", "cf.example.com")
                 conn_host = host
@@ -2182,7 +2188,11 @@ elif mode == "1":
     for c in batch:
         lnk = f"vless://{c['id']}@{uri_ip}:{port}?{'&'.join(q)}#{urllib.parse.quote(c['email'])}"
         share_items.append((c["email"], lnk))
-        if not is_xhttp:
+        if is_xhttp:
+            xh_p_j = json.dumps(_xh_path, ensure_ascii=False)
+            xh_m_j = json.dumps(_xh_mode, ensure_ascii=False)
+            clash_items.append((c["email"], f'- {{name: {json.dumps(c["email"], ensure_ascii=False)}, type: vless, server: "{server_ip}", port: {port}, uuid: "{c["id"]}", udp: true, tls: true, network: xhttp, xhttp-opts: {{path: {xh_p_j}, mode: {xh_m_j}}}, servername: "{sni}", reality-opts: {{public-key: "{pub}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}'))
+        else:
             clash_items.append((c["email"], f'- {{name: {json.dumps(c["email"], ensure_ascii=False)}, type: vless, server: "{server_ip}", port: {port}, uuid: "{c["id"]}", udp: true, tls: true, flow: xtls-rprx-vision, servername: "{sni}", reality-opts: {{public-key: "{pub}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}'))
             loon_nm = c["email"].replace('=', '-').replace(',', '-')
             loon_items.append((c["email"], f'{loon_nm} = VLESS, {server_ip}, {port}, "{c["id"]}", transport=tcp, flow=xtls-rprx-vision, public-key="{pub}", short-id={sid}, over-tls=true, sni={sni}, tls-profile=chrome147, udp=true'))
