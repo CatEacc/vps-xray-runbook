@@ -17,7 +17,7 @@
   <a href="README_RU.md"><b>Русский</b></a> ·
   <a href="../skills/cateacc-xray/SKILL.md"><b>AI Agent Skill</b></a> ·
   <a href="#quick-start"><b>Quick Start</b></a> ·
-  <a href="#setup-vs-pure"><b>setup.sh vs pure.sh</b></a> ·
+  <a href="#setupsh-vs-puresh"><b>setup.sh vs pure.sh</b></a> ·
   <a href="../SNI_STATUS.md"><b>Daily SNI Monitor</b></a> ·
   <a href="#faq"><b>FAQ</b></a> ·
   <a href="https://cateacc.github.io/"><b>Portal</b></a>
