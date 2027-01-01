@@ -709,8 +709,7 @@ systemctl restart x-ui
 1. **IPinfo 双字段**：同时满足 `asn.type = isp` 与 `company.type = isp`（警惕 `company.type = business` 商宽段）；
 2. **IP2Location / ARIN RDAP**：`is_proxy = false` 且归属原生住宅池；
 3. **PTR 反解（rDNS）**：为 `NONE` 或含 `.res.`，避开 `.biz.` 商宽段；
-4. **风控与黑名单**：`Scamalytics = 0` 且主流 RBL 0 拉黑；
-5. **Shodan `/24` 同段邻居暴露面审计**：抽查同 `/24` 网段内 8~10 个相邻 IP（`net:x.x.x.0/24`）。真住宅段绝大多数邻居为空白无开放端口；若刚“洗白”的高密度代理段在 `443` / `2096` / `8443` 密集扫出大厂 TLS 证书（典型的成片 REALITY 小鸡），后续极易整段连坐风控。自用真家宽落地机应避免公网 `443` 裸跑 REALITY，仅留高位端口并配合 `nftables` 源 IP 白名单。
+4. **风控与黑名单**：`Scamalytics = 0` 且主流 RBL 0 拉黑。
 
 ### 2. 云厂商外部安全组与动态 IP DDNS
 * AWS / 阿里 / 华为 / 腾讯等需在控制台安全组放行对应 TCP/UDP 端口。
