@@ -10,7 +10,7 @@
 
 ### 1. 机房机 vs 家宽机 核心属性对比
 
-| 维度 / 特征 | 机房商业机器（DC / Cloud VPS）<br>*(例：DMIT / AWS / RackNerd / BandwagonHOST)* | 原生家庭宽带机器（Residential VPS）<br>*(例：AT&T / Spectrum 等住宅 ISP)* |
+| 维度 / 特征 | 机房商业机器（DC / Cloud VPS）<br>*(例：DMIT / AWS / RackNerd / BandwagonHOST)* | 原生家庭宽带机器（Residential VPS）<br>*(例：AT&T / Verizon / HiNet 等住宅 ISP)* |
 | :--- | :--- | :--- |
 | **IP 纯净度与风控** | 机房 ASN（Hosting/DataCenter），较易触发流媒体 / AI 服务 / 银行风控或验证码。 | **原生住宅 ISP**，流媒体与风控信任度极高。 |
 | **国际线路质量** | 可选 CN2 GIA / 9929 / CMIN2 / BGP 优质骨干网，晚高峰低延迟、低丢包。 | 普通民用国际互联，晚高峰跨洋丢包率可能达 20%~40%，无回国线路优化。 |
@@ -709,7 +709,8 @@ systemctl restart x-ui
 1. **IPinfo 双字段**：同时满足 `asn.type = isp` 与 `company.type = isp`（警惕 `company.type = business` 商宽段）；
 2. **IP2Location / ARIN RDAP**：`is_proxy = false` 且归属原生住宅池；
 3. **PTR 反解（rDNS）**：为 `NONE` 或含 `.res.`，避开 `.biz.` 商宽段；
-4. **风控与黑名单**：`Scamalytics = 0` 且主流 RBL 0 拉黑。
+4. **风控与黑名单**：`Scamalytics = 0` 且主流 RBL 0 拉黑；
+5. **Shodan `/24` 同段邻居暴露面审计**：抽查同 `/24` 网段内 8~10 个相邻 IP（`net:x.x.x.0/24`）。真住宅段绝大多数邻居为空白无开放端口；若刚“洗白”的高密度代理段在 `443` / `2096` / `8443` 密集扫出大厂 TLS 证书（典型的成片 REALITY 小鸡），后续极易整段连坐风控。自用真家宽落地机应避免公网 `443` 裸跑 REALITY，仅留高位端口并配合 `nftables` 源 IP 白名单。
 
 ### 2. 云厂商外部安全组与动态 IP DDNS
 * AWS / 阿里 / 华为 / 腾讯等需在控制台安全组放行对应 TCP/UDP 端口。
@@ -729,7 +730,7 @@ systemctl is-active x-ui chrony && ss -tulnp | grep -E '443|2053|8443'
 | **v2rayNG 测 Hy2 显示 `-1 ms`** | 列表默认测速为 TCPing，Hy2 为纯 UDP。 | 直接连接测试，或使用「测试全部配置真实连接」。 |
 | **Hy2 刚通几秒断流（`no recent network activity`）** | 客户端漏配 `mport`，单 UDP 端口跑大流量触发运营商流控。 | 链接必须带 `&mport=20000-50000`。 |
 | **Xray v26.2.6+ 拒连“不安全证书”** | 新版封杀无约束 `allowInsecure: true`。 | 使用正规 Let's Encrypt 证书，或通过 `pinSHA256` 锁定指纹。 |
-| **XHTTP 节点在 Clash / sing-box 无法导入** | 非 Xray 内核客户端对 XHTTP 适配有限。 | 优先用最新版 v2rayN / v2rayNG / Shadowrocket；多客户端通用请选 `raw + REALITY + Vision`。 |
+| **XHTTP 节点在旧版 Clash / sing-box 无法导入** | 旧版 Mihomo 与 sing-box 对 XHTTP 适配有限。 | 优先用最新版 v2rayN / v2rayNG / Shadowrocket，或升级至支持 `network: xhttp` 的新版 Mihomo / FlClash（本仓库脚本已支持直接生成完整基础 `mihomo-config.yaml`）；追求全客户端零门槛通用请选 `raw + REALITY + Vision`。 |
 | **iOS Loon 测 REALITY 显示 `failed`（电脑端正常）** | Loon 默认 `tls-profile=chrome` 指纹与 Xray v26.x REALITY 不兼容（`3x-ui#7142`）。 | 将 Loon 节点参数中的 `tls-profile=chrome` 改为 `tls-profile=chrome147`，或直接复制脚本末尾输出的 Loon 原生配置。 |
 | **3x-ui v3.12+ 落地机 SS-2022 中转连不上（降级 3.11 就通）** | `3x-ui v3.12.0+`（`c3a32c83`）起，无启用客户端的 SS-2022 入站会被注入随机密钥 `/locked` 锁定，不再允许只用单段服务器密码连接（可用 `grep -n '"/locked"' /usr/local/x-ui/bin/config.json` 验真）。 | 在落地机 SS-2022 入站内新建一个不限流量、不过期的已启用客户端，中转机出站密码改为两段拼接 `入站服务器密码:客户端密码`（或直接用本仓库新版 `setup.sh` 自动生成）。 |
 | **v2rayN 开 Tun 导致 CPU 100% / 断网** | 多网卡或系统代理叠加导致路由回环。 | 日常冲浪仅开系统代理；全局需求换用 WFP 驱动级 TUN 客户端。 |
@@ -754,11 +755,11 @@ systemctl is-active x-ui chrony && ss -tulnp | grep -E '443|2053|8443'
 
 ### 1. Xray v26.x 后量子握手与客户端兼容
 - **后量子密钥交换**：`Xray v26.6.27+` 与 `v26.11.9` 原生支持 `X25519MLKEM768` 后量子握手；搭配支持后量子密钥交换的 REALITY SNI 时：
-  - **Mihomo / FlClash / Clash Party**：必须在节点 `reality-opts:` 下显式添加 `support-x25519mlkem768: true`，否则握手会报 `REALITY authentication failed`（界面显示 Timeout）。
+  - **Mihomo / FlClash / Clash Party**：必须在节点 `reality-opts:` 下显式添加 `support-x25519mlkem768: true`，否则握手会报 `REALITY authentication failed`（界面显示 Timeout）；新版 Mihomo 已原生支持 `VLESS + XHTTP + REALITY`（`network: xhttp` + `xhttp-opts`）。本仓库 `v1.5.2+` 的 `pure.sh` / `setup.sh` 已为 Vision 与 XHTTP 节点统一附带「桌面一键生成完整基础 `mihomo-config.yaml`」命令，避免直接导入 `vless://` 链接超时或二维码不识别。
   - **iOS / Mac Shadowrocket（小火箭）**：必须更新到 App Store 最新版；老版本连 `Xray v26.12.x` 时即使服务端已配 `minClientVer: "1.0.0"` 且 TCPing 有延迟，仍可能出现 REALITY 握手失败（报 `ERR_TUNNEL_CONNECTION_FAILED` 或打不开网页）。若存量终端暂无法升级客户端，服务端可先保留 `Xray v26.6.27`。
   - **iOS Loon**：节点参数 `tls-profile=chrome` 须改为 `tls-profile=chrome147`（或直接复制脚本输出的 Loon 原生单行配置）。
 - **`xray x25519` 输出格式变更**：`Xray v26.11.9` 的公钥字段由旧版 `Public key:` 改为 `Password (PublicKey):`，编写自动化脚本提取公钥时须同时兼容两种字段名。
-- **`allowInsecure` 彻底移除**：`Xray v26.11.9+` 已删除 `allowInsecure` 字段，配置中残留该字段会导致核心直接启动失败；自签证书须改用 `pcs`（`pinnedPeerCertSha256`）或切正规 ACME 证书 / REALITY。
+- **`allowInsecure` 彻底移除 & `blackhole` 弃用预警**：`Xray v26.11.9+` 已删除 `allowInsecure` 字段，配置中残留该字段会导致核心直接启动失败，自签证书须改用 `pcs`（`pinnedPeerCertSha256`）或切正规 ACME 证书 / REALITY；另 `v26.12.31` 起 `xray run -test` 已提示 `blackhole` 出站后续将迁移至 `freedom` + `firewall` 规则，升级大版本时需留意配置变更。
 
 ### 2. 3x-ui 命令行维护与 SQLite WAL 铁律
 - **SQLite WAL 模式防损库**：`3x-ui` 默认开启 SQLite WAL 模式（存在 `/etc/x-ui/x-ui.db-wal` 与 `x-ui.db-shm`）。在服务运行期间直接覆盖或单拷主文件，可能漏掉尚未回写的已提交事务或触发 `database disk image is malformed`；**严禁在未完成回写前直接手动删除 `-wal` 文件**。
