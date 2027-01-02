@@ -1674,7 +1674,9 @@ fi
 # ------------------------------------------------------------------------------
 # 阶段二：安装官方 Xray-core v26.12.31（纯无面板 systemd 服务）
 # ------------------------------------------------------------------------------
-echo "[3/4] 安装官方 Xray-core ${XRAY_VERSION} (${ARCH_INFO}) 与 systemd 守护进程..."
+SVC_MGR_LABEL="systemd"
+command -v systemctl >/dev/null 2>&1 || SVC_MGR_LABEL="OpenRC"
+echo "[3/4] 安装官方 Xray-core ${XRAY_VERSION} (${ARCH_INFO}) 与 ${SVC_MGR_LABEL} 守护进程..."
 case "$ARCH_INFO" in
     x86_64|amd64)   XRAY_ARCH="64" ;;
     aarch64|arm64)  XRAY_ARCH="arm64-v8a" ;;
