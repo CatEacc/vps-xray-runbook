@@ -82,7 +82,12 @@ if [ "$_IS_RO_SNI" != "1" ]; then
     SCRIPT_TMPDIR=$(mktemp -d /tmp/xray-pure.XXXXXX)
     PURE_RESULT_FILE="${SCRIPT_TMPDIR}/pure_result.txt"
 fi
-trap '[ -n "${SCRIPT_TMPDIR:-}" ] && rm -rf "$SCRIPT_TMPDIR"' EXIT
+cleanup_on_exit() {
+    if [ -n "${SCRIPT_TMPDIR:-}" ]; then
+        rm -rf "$SCRIPT_TMPDIR"
+    fi
+}
+trap cleanup_on_exit EXIT
 
 if [ "$_IS_RO_SNI" != "1" ] && [ "$(id -u)" -ne 0 ]; then
     echo "[错误] 请使用 root 权限运行本脚本 (sudo bash pure.sh)"

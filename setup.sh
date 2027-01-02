@@ -96,7 +96,9 @@ cleanup_on_exit() {
         echo "[恢复] 检测到部署中途异常退出 (code=${rc})，正在自动拉起 x-ui 以防老客户断网..." >&2
         systemctl start x-ui 2>/dev/null || true
     fi
-    [ -n "${SCRIPT_TMPDIR:-}" ] && rm -rf "$SCRIPT_TMPDIR"
+    if [ -n "${SCRIPT_TMPDIR:-}" ]; then
+        rm -rf "$SCRIPT_TMPDIR"
+    fi
 }
 trap cleanup_on_exit EXIT
 

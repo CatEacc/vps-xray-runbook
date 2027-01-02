@@ -118,16 +118,15 @@ jobs:
       - name: Regression tests (Mihomo quote/backslash YAML + dual-stack EOF + IPv6-only + VLESS-Enc guard)
         run: |
           python3 - << 'PY'
-          import base64, gzip, json, subprocess, yaml
+          import base64, gzip, json, os, re, subprocess, yaml
 
           special_name = 'VIP"Node\\1'
           proxy_line = f'- {{name: {json.dumps(special_name, ensure_ascii=False)}, type: vless, server: "203.0.113.10", port: 443, uuid: "00000000-0000-0000-0000-000000000001", udp: true, tls: true}}'
           for script in ("setup.sh", "pure.sh"):
               src = open(script, encoding="utf-8").read()
               fn_src = src.split("\nexport PYTHONUTF8=1", 1)[0]
-              cmd = fn_src + "\nR=''; GREEN=''; DIM=''; YELLOW=''; WHITE=''; emit_mihomo_base_yaml 'ci-test.yaml' " + repr(proxy_line)
-              out = subprocess.check_output(["bash", "-c", cmd], text=True)
-              import re
+              cmd = fn_src + '\nR=""; GREEN=""; DIM=""; YELLOW=""; WHITE=""; emit_mihomo_base_yaml "ci-test.yaml" "$PROXY_LINE"'
+              out = subprocess.check_output(["bash", "-c", cmd], env={**os.environ, "PROXY_LINE": proxy_line}, text=True)
               m = re.search(r"FromBase64String\('([^']+)'\)", out)
               assert m, f"{script}: missing base64 gzip output:\n{out}"
               raw_yaml = gzip.decompress(base64.b64decode(m.group(1))).decode("utf-8")
@@ -208,10 +207,10 @@ jobs:
 
           # 3. Dual-stack non-interactive </dev/null read-only export test
           EXP_PURE="$(sudo SERVER_IP=203.0.113.10 SERVER_IPV6=2001:db8::10 bash pure.sh 4 </dev/null)"
-          echo "$EXP_PURE" | grep -q "缺失.client_meta.json客户端加密公钥"
-          echo "$EXP_PURE" | grep -q "\[Loon\]"
+          printf '%s\n' "$EXP_PURE" | grep -Fq "缺失.client_meta.json客户端加密公钥"
+          printf '%s\n' "$EXP_PURE" | grep -Fq "[Loon]"
           EXP_SETUP="$(sudo SERVER_IP=203.0.113.10 SERVER_IPV6=2001:db8::10 bash setup.sh 6 </dev/null)"
-          echo "$EXP_SETUP" | grep -q "节点分享链接一键导出"
+          printf '%s\n' "$EXP_SETUP" | grep -Fq "节点分享链接一键导出"
           echo "Dual-stack non-interactive EOF export + IPv6-only + VLESS-Enc guard OK"
 
       - name: End-to-end & property regression tests (GENPY + port-reuse + special remarks)
