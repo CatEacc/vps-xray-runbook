@@ -25,14 +25,16 @@ emit_mihomo_base_yaml() {
     local py_out _saved _b64 _status_tag
     py_out=$(printf '%s\n' "${lines[@]}" | python3 -c '
 import sys, os, re, gzip, base64, pathlib
+os.umask(0o077)
 fname = sys.argv[1]
 lines = [l.strip() for l in sys.stdin if l.strip()]
 names = []
+pat = re.compile("name:\\s*(\"(?:\\\\.|[^\"\\\\])*\")")
 for l in lines:
-    m = re.search(r"name:\s*\"([^\"]+)\"", l)
+    m = pat.search(l)
     if m: names.append(m.group(1))
 proxies_block = "\n".join("  " + l for l in lines)
-names_block = "\n".join(f"      - \"{n}\"" for n in names)
+names_block = "\n".join(f"      - {n}" for n in names)
 yaml_txt = f"""mixed-port: 7890
 allow-lan: false
 mode: rule
@@ -78,7 +80,15 @@ print(f"{saved}\t{b64}")
 export PYTHONUTF8=1
 export PYTHONIOENCODING=utf-8
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
-SCRIPT_TMPDIR=$(mktemp -d /tmp/xray-setup.XXXXXX)
+_EARLY_MODE="${1:-${MODE:-}}"
+_IS_RO_SNI=0
+if [ "$_EARLY_MODE" = "sni" ] || [ "$_EARLY_MODE" = "8" ]; then
+    _IS_RO_SNI=1
+fi
+SCRIPT_TMPDIR=""
+if [ "$_IS_RO_SNI" != "1" ]; then
+    SCRIPT_TMPDIR=$(mktemp -d /tmp/xray-setup.XXXXXX)
+fi
 XUI_STOPPED_BY_SCRIPT=0
 cleanup_on_exit() {
     local rc=$?
@@ -86,7 +96,9 @@ cleanup_on_exit() {
         echo "[恢复] 检测到部署中途异常退出 (code=${rc})，正在自动拉起 x-ui 以防老客户断网..." >&2
         systemctl start x-ui 2>/dev/null || true
     fi
-    rm -rf /tmp/setup_result.txt /tmp/xui_install.log "${SCRIPT_TMPDIR:-}"
+    if [ -n "${SCRIPT_TMPDIR:-}" ]; then
+        rm -rf "$SCRIPT_TMPDIR"
+    fi
 }
 trap cleanup_on_exit EXIT
 
@@ -94,12 +106,12 @@ XUI_VERSION="v3.13.0"
 XRAY_VERSION="v26.12.31"
 XRAY_VER_NUM="26.12.31"
 
-if [ "$(id -u)" != "0" ]; then
+if [ "$_IS_RO_SNI" != "1" ] && [ "$(id -u)" != "0" ]; then
     echo "[错误] 必须以 root 用户运行此脚本！请先执行 sudo -i"
     exit 1
 fi
 
-if ! command -v apt-get >/dev/null 2>&1; then
+if [ "$_IS_RO_SNI" != "1" ] && ! command -v apt-get >/dev/null 2>&1; then
     echo "[提示] 检测到当前系统不是 Debian / Ubuntu（未找到 apt-get），3x-ui 面板版 (setup.sh) 仅支持 Debian / Ubuntu (systemd)。"
     if [ -f /etc/alpine-release ] || command -v apk >/dev/null 2>&1; then
         echo "  -> 检测到 Alpine Linux，请改用原生支持 Alpine (OpenRC) 的无面板纯内核版 pure.sh："
@@ -108,7 +120,11 @@ if ! command -v apt-get >/dev/null 2>&1; then
     exit 1
 fi
 
-SERVER_IP=$(curl -4fsSm 4 https://api.ipify.org 2>/dev/null || curl -4fsSm 4 https://ipv4.icanhazip.com 2>/dev/null || curl -6fsSm 4 https://api64.ipify.org 2>/dev/null || echo "YOUR_SERVER_IP")
+if [ "$_IS_RO_SNI" = "1" ]; then
+    SERVER_IP="${SERVER_IP:-YOUR_SERVER_IP}"
+elif [ -z "${SERVER_IP:-}" ]; then
+    SERVER_IP=$(curl -4fsSm 4 https://api.ipify.org 2>/dev/null || curl -4fsSm 4 https://ipv4.icanhazip.com 2>/dev/null || curl -6fsSm 4 https://api64.ipify.org 2>/dev/null || echo "YOUR_SERVER_IP")
+fi
 SERVER_IP=$(printf "%s" "$SERVER_IP" | tr -d '[:space:]')
 [[ "$SERVER_IP" =~ ^[0-9a-fA-F.:]+$ ]] || SERVER_IP="YOUR_SERVER_IP"
 OS_INFO=$(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-Linux}" || uname -s)
@@ -134,8 +150,12 @@ WHITE="${ESC}[1;97m"
 DIM="${ESC}[38;5;245m"
 NC="${R}"
 
-SCRIPT_VER=$(curl -fsSm 2 https://api.github.com/repos/CatEacc/vps-xray-runbook/releases/latest 2>/dev/null | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n 1 | cut -d'"' -f4 || true)
-SCRIPT_VER="${SCRIPT_VER:-v1.5.2}"
+if [ "$_IS_RO_SNI" = "1" ]; then
+    SCRIPT_VER="v1.5.2"
+else
+    SCRIPT_VER=$(curl -fsSm 2 https://api.github.com/repos/CatEacc/vps-xray-runbook/releases/latest 2>/dev/null | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n 1 | cut -d'"' -f4 || true)
+    SCRIPT_VER="${SCRIPT_VER:-v1.5.2}"
+fi
 
 print_cateacc_logo() {
     awk -v stops="0,245,212;0,187,249;155,93,229;241,91,181;255,94,91;255,159,28" -v esc="$ESC" -v rs="$R" -v bd="$B" '
@@ -218,8 +238,66 @@ get_ssh_ports() {
     printf "%s\n" "$ports" | sort -u
 }
 
+validate_client_count() {
+    local n="${1:-1}"
+    if [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le 50 ]; then
+        echo "$n"
+    else
+        echo "1"
+    fi
+}
+
 clean_domain() {
-    printf "%s" "$1" | sed -E 's#^https?://##; s#/.*$##; s#:[0-9]+$##' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]'
+    printf "%s" "$1" | tr -d '\r\n"' | tr -d "'" | sed -E 's#^https?://##; s#/.*$##; s#:[0-9]+$##' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]'
+}
+
+strip_brackets() {
+    local v
+    v=$(printf "%s" "${1:-}" | tr -d '[:space:]')
+    v="${v#[}"
+    v="${v%]}"
+    printf "%s" "$v"
+}
+
+has_ipv4_egress() {
+    if [ "${HAS_IPV4_EGRESS:-}" = "0" ]; then return 1; fi
+    if [ "${HAS_IPV4_EGRESS:-}" = "1" ]; then return 0; fi
+    if [[ "${SERVER_IP:-}" == *:* ]]; then
+        if command -v ip >/dev/null 2>&1 && ip -4 route show default 2>/dev/null | grep -q .; then
+            return 0
+        fi
+        return 1
+    fi
+    if command -v ip >/dev/null 2>&1; then
+        ip -4 route show default 2>/dev/null | grep -q . && return 0
+        ip -6 route show default 2>/dev/null | grep -q . && return 1
+    fi
+    return 0
+}
+
+domain_resolves_to_ip() {
+    local dom="$1" target_ip="$2"
+    if command -v python3 >/dev/null 2>&1; then
+        DOM_CHK="$dom" IP_CHK="$target_ip" python3 -c '
+import os, socket, ipaddress, sys
+dom = os.environ["DOM_CHK"]
+try:
+    want = ipaddress.ip_address(os.environ["IP_CHK"].strip("[]"))
+    infos = socket.getaddrinfo(dom, None)
+except Exception:
+    sys.exit(1)
+for info in infos:
+    raw = info[4][0].split("%", 1)[0]
+    try:
+        if ipaddress.ip_address(raw) == want:
+            sys.exit(0)
+    except ValueError:
+        pass
+sys.exit(1)
+' 2>/dev/null
+        return $?
+    fi
+    { getent ahostsv4 "$dom" 2>/dev/null; getent ahostsv6 "$dom" 2>/dev/null; getent hosts "$dom" 2>/dev/null; } | awk '{print $1}' | grep -Fxq "$target_ip"
 }
 
 safe_sed_i() {
@@ -285,13 +363,17 @@ CF_OPT_HOST="www.visa.com.hk"
 CF_ORIGIN_GUARD="${CF_ORIGIN_GUARD:-n}"
 CF_ECH_XMUX="${CF_ECH_XMUX:-n}"
 
+has_caddy_service_unit() {
+    [ -f /lib/systemd/system/caddy.service ] || [ -f /usr/lib/systemd/system/caddy.service ] || [ -f /etc/systemd/system/caddy.service ] || [ -x /etc/init.d/caddy ]
+}
+
 setup_reality_self_steal_caddy() {
     local domain="$1"
     local backend_port=8443
     local site_dir="/var/www/reality-site"
     local caddyfile="/etc/caddy/Caddyfile"
     printf "\n  ${CYAN}-> 正在部署 REALITY 偷自己本机伪装站 (Caddy -> 127.0.0.1:%s)...${R}\n" "$backend_port"
-    if ! command -v caddy >/dev/null 2>&1; then
+    if ! command -v caddy >/dev/null 2>&1 || ! has_caddy_service_unit; then
         export DEBIAN_FRONTEND=noninteractive
         apt-get -o DPkg::Lock::Timeout=60 update -qq >/dev/null 2>&1 || true
         apt-get -o DPkg::Lock::Timeout=60 install -y -qq debian-keyring debian-archive-keyring apt-transport-https curl gnupg >/dev/null 2>&1 || true
@@ -300,7 +382,7 @@ setup_reality_self_steal_caddy() {
         apt-get -o DPkg::Lock::Timeout=60 update -qq >/dev/null 2>&1 || true
         apt-get -o DPkg::Lock::Timeout=60 install -y -qq caddy >/dev/null
     fi
-    mkdir -p "$site_dir"
+    mkdir -p "$site_dir" /etc/caddy
     cat > "${site_dir}/index.html" << EOF
 <!doctype html>
 <html lang="en">
@@ -802,7 +884,7 @@ prompt_relay_target() {
         read -rp "$(printf "  ${SKY}-> 请选择住宅代理协议 [1-2] (回车默认 1 SOCKS5): ${R}")" PROXY_TYPE_PICK
         [ "${PROXY_TYPE_PICK:-1}" = "2" ] && RES_PROTO="http" || RES_PROTO="socks"
         read -rp "$(printf "  ${SKY}-> 请输入住宅代理 IP 或域名: ${R}")" RES_IP
-        RES_IP=$(printf "%s" "$RES_IP" | tr -d '[:space:]')
+        RES_IP=$(strip_brackets "$RES_IP")
         read -rp "$(printf "  ${SKY}-> 请输入住宅代理端口: ${R}")" RES_PORT
         RES_PORT=$(validate_port "${RES_PORT:-1080}" 1080)
         read -rp "$(printf "  ${SKY}-> 请输入住宅代理用户名（无认证直接回车）: ${R}")" RES_USER
@@ -819,7 +901,7 @@ prompt_relay_target() {
 
     if [ "$RELAY_MODE" = "2" ]; then
         read -rp "$(printf "  ${SKY}-> 后端家宽机 SSH IP: ${R}")" RES_SSH_IP
-        RES_SSH_IP=$(printf "%s" "$RES_SSH_IP" | tr -d '[:space:]')
+        RES_SSH_IP=$(strip_brackets "$RES_SSH_IP")
         read -rp "$(printf "  ${SKY}-> 后端家宽机 SSH 端口 (回车默认 22): ${R}")" RES_SSH_PORT
         RES_SSH_PORT=$(validate_port "${RES_SSH_PORT:-22}" 22)
         read -rsp "$(printf "  ${SKY}-> 后端家宽机 root 密码 (输入不回显，仅内存生效不落盘): ${R}")" RES_SSH_PASS
@@ -897,9 +979,10 @@ SSPY
         else
             printf "  ${ORANGE}-> [提示] ss:// 链接解析失败，请改为分步输入：${R}\n"
             read -rp "$(printf "  ${SKY}-> 请输入后端家宽机 IP: ${R}")" RES_IP
+            RES_IP=$(strip_brackets "$RES_IP")
         fi
     else
-        RES_IP=$(printf "%s" "$SS_OR_IP" | tr -d '[:space:]')
+        RES_IP=$(strip_brackets "$SS_OR_IP")
     fi
     read -rp "$(printf "  ${SKY}-> 请输入后端家宽机 SS-2022 端口: ${R}")" RES_PORT
     RES_PORT=$(validate_port "${RES_PORT:-30001}" 30001)
@@ -909,97 +992,133 @@ SSPY
 
 case "$MODE" in
     1)
-        if [ "${AUTO_YES:-0}" = "1" ] && [ -n "${SUBMODE:-}" ]; then
-            REALITY_SUBMODE="$SUBMODE"
+        if [ "${AUTO_YES:-0}" = "1" ]; then
+            REALITY_SUBMODE="${SUBMODE:-${REALITY_SUBMODE:-2}}"
+            if [ "$REALITY_SUBMODE" = "3" ]; then
+                DEF_PORT=$((50001 + RANDOM % 10000))
+                LISTEN_PORT=$(validate_port "${LISTEN_PORT:-${PORT:-$DEF_PORT}}" "$DEF_PORT")
+                RES_WHITELIST_IP="${WHITELIST_IP:-${RES_WHITELIST_IP:-}}"
+            else
+                LISTEN_PORT=$(validate_port "${LISTEN_PORT:-${PORT:-443}}" 443)
+                if [ -n "${SNI:-}" ]; then
+                    REALITY_SNI=$(clean_domain "$SNI")
+                    if [[ ! "$REALITY_SNI" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+                        printf "  ${ORANGE}-> [提示] SNI 域名格式非法 (%s)，自动回退 addons.mozilla.org${R}\n" "$REALITY_SNI"
+                        REALITY_SNI="addons.mozilla.org"
+                    fi
+                elif run_sni_speedtest_table && [ "${#SNI_ARR[@]}" -gt 0 ]; then
+                    REALITY_SNI="${SNI_ARR[0]}"
+                else
+                    REALITY_SNI="addons.mozilla.org"
+                fi
+                DEF_NODE_PRE="VLESS-Vision-REALITY"
+                [ "$REALITY_SUBMODE" = "1" ] && DEF_NODE_PRE="VLESS-XHTTP-REALITY"
+                NODE_PREFIX="${PREFIX:-${NODE_PREFIX:-$DEF_NODE_PRE}}"
+                CLIENT_COUNT=$(validate_client_count "${CLIENTS:-${CLIENT_COUNT:-1}}")
+                CLIENT_REMARKS="${REMARKS:-${CLIENT_REMARKS:-}}"
+                ENABLE_RELAY="${ENABLE_RELAY:-n}"
+            fi
+            printf "  ${GREEN}[无交互模式]${R} MODE=1 SUBMODE=%s PORT=%s SNI=%s CLIENTS=%s\n" "$REALITY_SUBMODE" "$LISTEN_PORT" "$REALITY_SNI" "$CLIENT_COUNT"
         else
             echo ""
             printf "  ${CYAN}─── 方案 1 子模式选择 ───${R}\n"
             printf "  ${GREEN}[1]${R} ${WHITE}VLESS + XHTTP + REALITY${R} ${DIM}（RPRX 最新 H2/XMUX，适合新版 v2rayN/v2rayNG）${R}\n"
             printf "  ${GREEN}[2]${R} ${WHITE}VLESS + raw + REALITY + Vision${R} ${CYAN}（全客户端通吃，极低延迟）${R}\n"
             printf "  ${GREEN}[3]${R} ${WHITE}设为【海外住宅家宽落地机】${R} ${PINK}（随机高位端口 SS-2022，供优化机一键中转）${R}\n"
-            read -rp "$(printf "  ${YELLOW}请选择子模式 [1-3] (回车默认 1，输入 0/q/exit 退出): ${R}")" REALITY_SUBMODE
+            read -rp "$(printf "  ${YELLOW}请选择子模式 [1-3] (回车默认 1，输入 0/q/exit 退出): ${R}")" REALITY_SUBMODE || REALITY_SUBMODE="1"
             check_exit_input "$REALITY_SUBMODE"
             REALITY_SUBMODE="${REALITY_SUBMODE:-1}"
-        fi
 
-        if [ "$REALITY_SUBMODE" = "3" ]; then
-            DEF_PORT=$((50001 + RANDOM % 10000))
-            if [ "${AUTO_YES:-0}" = "1" ]; then
-                LISTEN_PORT=$(validate_port "${LISTEN_PORT:-$DEF_PORT}" "$DEF_PORT")
-            else
-                read -rp "$(printf "  ${YELLOW}请输入家宽落地 SS-2022 监听端口 (回车默认随机高位端口 ${CYAN}${DEF_PORT}${YELLOW}): ${R}")" LISTEN_PORT
+            if [ "$REALITY_SUBMODE" = "3" ]; then
+                DEF_PORT=$((50001 + RANDOM % 10000))
+                read -rp "$(printf "  ${YELLOW}请输入家宽落地 SS-2022 监听端口 (回车默认随机高位端口 ${CYAN}${DEF_PORT}${YELLOW}): ${R}")" LISTEN_PORT || LISTEN_PORT="$DEF_PORT"
                 check_exit_input "$LISTEN_PORT"
                 LISTEN_PORT=$(validate_port "${LISTEN_PORT:-$DEF_PORT}" "$DEF_PORT")
-                read -rp "$(printf "  ${YELLOW}请输入允许连入的前置优化机 IP（留空则不设白名单，多个用逗号分隔）: ${R}")" RES_WHITELIST_IP
-            fi
-        else
-            read -rp "$(printf "  ${YELLOW}请输入 REALITY 监听端口 (回车默认 443，也可手动输入如 8443): ${R}")" LISTEN_PORT
-            check_exit_input "$LISTEN_PORT"
-            LISTEN_PORT=$(validate_port "${LISTEN_PORT:-443}" 443)
-            printf "\n  ${CYAN}─── 请选择 REALITY 回落目标域名 (SNI) ───${R}\n"
-            printf "  ${GREEN}[1]${R} ${WHITE}按机房地区自动测速优选${R} ${ORANGE}★ 推荐：本土 5 站 + 全球兜底池 + 选后自动实时复检${R}\n"
-            printf "  ${GREEN}[2]${R} ${WHITE}addons.mozilla.org${R}     ${DIM}（免测默认：Firefox 扩展商店 · 纯海外无国内 CDN）${R}\n"
-            printf "  ${GREEN}[3]${R} ${WHITE}www.gentoo.org${R}         ${DIM}（免测默认：Gentoo Linux 官网 · 非 CF 国内直连可达）${R}\n"
-            printf "  ${GREEN}[4]${R} ${WHITE}手动输入自定义域名${R}     ${DIM}（自动四重体检 TLS 1.3+H2 / 非 CF / 国内 CDN / 是否被墙）${R}\n"
-            printf "  ${GREEN}[5]${R} ${WHITE}偷自己域名（Caddy 自动建站）${R} ${CYAN}★ 零 ASN 差异：需自有域名灰云解析本机 + 80 端口空闲${R}\n"
-            read -rp "$(printf "  ${YELLOW}请输入选项 [1-5] (回车默认 1): ${R}")" SNI_OPT
-            case "${SNI_OPT:-1}" in
-                1)
-                    if run_sni_speedtest_table; then
-                        echo ""
-                        read -rp "$(printf "  ${YELLOW}-> 请选择编号 [1-${#SNI_ARR[@]}] (回车默认 1): ${R}")" PICK_IDX
-                        PICK_IDX="${PICK_IDX:-1}"
-                        if [[ "$PICK_IDX" =~ ^[0-9]+$ ]] && [ "$PICK_IDX" -ge 1 ] && [ "$PICK_IDX" -le "${#SNI_ARR[@]}" ]; then
-                            REALITY_SNI="${SNI_ARR[$((PICK_IDX - 1))]}"
+                read -rp "$(printf "  ${YELLOW}请输入允许连入的前置优化机 IP（留空则不设白名单，多个用逗号分隔）: ${R}")" RES_WHITELIST_IP || RES_WHITELIST_IP=""
+            else
+                read -rp "$(printf "  ${YELLOW}请输入 REALITY 监听端口 (回车默认 443，也可手动输入如 8443): ${R}")" LISTEN_PORT || LISTEN_PORT="443"
+                check_exit_input "$LISTEN_PORT"
+                LISTEN_PORT=$(validate_port "${LISTEN_PORT:-443}" 443)
+                printf "\n  ${CYAN}─── 请选择 REALITY 回落目标域名 (SNI) ───${R}\n"
+                printf "  ${GREEN}[1]${R} ${WHITE}按机房地区自动测速优选${R} ${ORANGE}★ 推荐：本土 5 站 + 全球兜底池 + 选后自动实时复检${R}\n"
+                printf "  ${GREEN}[2]${R} ${WHITE}addons.mozilla.org${R}     ${DIM}（免测默认：Firefox 扩展商店 · 纯海外无国内 CDN）${R}\n"
+                printf "  ${GREEN}[3]${R} ${WHITE}www.python.org${R}         ${DIM}（免测默认：Python 官网 · 非 CF 国内直连可达）${R}\n"
+                printf "  ${GREEN}[4]${R} ${WHITE}手动输入自定义域名${R}     ${DIM}（自动四重体检 TLS 1.3+H2 / 非 CF / 国内 CDN / 是否被墙）${R}\n"
+                printf "  ${GREEN}[5]${R} ${WHITE}偷自己域名（Caddy 自动建站）${R} ${CYAN}★ 零 ASN 差异：需自有域名灰云解析本机 + 80 端口空闲${R}\n"
+                read -rp "$(printf "  ${YELLOW}请输入选项 [1-5] (回车默认 1): ${R}")" SNI_OPT || SNI_OPT="1"
+                case "${SNI_OPT:-1}" in
+                    1)
+                        if run_sni_speedtest_table; then
+                            echo ""
+                            read -rp "$(printf "  ${YELLOW}-> 请选择编号 [1-${#SNI_ARR[@]}] (回车默认 1): ${R}")" PICK_IDX || PICK_IDX="1"
+                            PICK_IDX="${PICK_IDX:-1}"
+                            if [[ "$PICK_IDX" =~ ^[0-9]+$ ]] && [ "$PICK_IDX" -ge 1 ] && [ "$PICK_IDX" -le "${#SNI_ARR[@]}" ]; then
+                                REALITY_SNI="${SNI_ARR[$((PICK_IDX - 1))]}"
+                            else
+                                REALITY_SNI="${SNI_ARR[0]}"
+                            fi
+                            printf "  ${ORANGE}-> 已选定目标 SNI: ${WHITE}%s${R}\n" "$REALITY_SNI"
+                            verify_reality_sni "$REALITY_SNI" || true
                         else
-                            REALITY_SNI="${SNI_ARR[0]}"
+                            printf "  ${ORANGE}-> [提示] 测速未命中或尚未安装 python3，自动回退 addons.mozilla.org${R}\n"
+                            REALITY_SNI="addons.mozilla.org"
                         fi
-                        printf "  ${ORANGE}-> 已选定目标 SNI: ${WHITE}%s${R}\n" "$REALITY_SNI"
+                        ;;
+                    2) REALITY_SNI="addons.mozilla.org" ;;
+                    3) REALITY_SNI="www.python.org" ;;
+                    4)
+                        read -rp "$(printf "  ${YELLOW}-> 请输入自定义目标域名 (如 www.example.com): ${R}")" SNI_CUSTOM || SNI_CUSTOM=""
+                        REALITY_SNI=$(clean_domain "${SNI_CUSTOM:-addons.mozilla.org}")
+                        if [[ ! "$REALITY_SNI" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+                            printf "  ${ORANGE}-> [提示] 域名格式异常，已回退 addons.mozilla.org${R}\n"
+                            REALITY_SNI="addons.mozilla.org"
+                        fi
                         verify_reality_sni "$REALITY_SNI" || true
-                    else
-                        printf "  ${ORANGE}-> [提示] 测速未命中或尚未安装 python3，自动回退 addons.mozilla.org${R}\n"
-                        REALITY_SNI="addons.mozilla.org"
-                    fi
-                    ;;
-                2) REALITY_SNI="addons.mozilla.org" ;;
-                3) REALITY_SNI="www.gentoo.org" ;;
-                4)
-                    read -rp "$(printf "  ${YELLOW}-> 请输入自定义目标域名 (如 www.example.com): ${R}")" SNI_CUSTOM
-                    REALITY_SNI=$(clean_domain "${SNI_CUSTOM:-addons.mozilla.org}")
-                    if [[ ! "$REALITY_SNI" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
-                        printf "  ${ORANGE}-> [提示] 域名格式异常，已回退 addons.mozilla.org${R}\n"
-                        REALITY_SNI="addons.mozilla.org"
-                    fi
-                    verify_reality_sni "$REALITY_SNI" || true
-                    ;;
-                5)
-                    read -rp "$(printf "  ${YELLOW}-> 请输入已灰云解析到本机的自有域名 (如 self.example.com): ${R}")" SNI_SELF
-                    REALITY_SNI=$(clean_domain "${SNI_SELF:-}")
-                    if [[ ! "$REALITY_SNI" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
-                        printf "  ${RED}[错误] 域名格式非法: %s${R}\n" "$REALITY_SNI"
-                        exit 1
-                    fi
-                    if ! getent ahostsv4 "$REALITY_SNI" 2>/dev/null | awk '{print $1}' | grep -qx "$SERVER_IP"; then
-                        printf "  ${ORANGE}-> [警告] %s 当前解析 IP 与本机 (%s) 不一致（请确认已关闭 CF 小黄云）！${R}\n" "$REALITY_SNI" "$SERVER_IP"
-                        read -rp "$(printf "  ${YELLOW}是否仍要继续？[y/N]: ${R}")" _FORCE_SELF
-                        [[ "${_FORCE_SELF:-n}" =~ ^[Yy]$ ]] || exit 1
-                    fi
-                    REALITY_SELF_STEAL="1"
-                    printf "  ${GREEN}-> 已启用 REALITY 偷自己模式: %s (Caddy 自动签证书回落 127.0.0.1:8443)${R}\n" "$REALITY_SNI"
-                    ;;
-                *) REALITY_SNI="addons.mozilla.org" ;;
-            esac
-            DEF_NODE_PRE="VLESS-Vision-REALITY"
-            [ "$REALITY_SUBMODE" = "1" ] && DEF_NODE_PRE="VLESS-XHTTP-REALITY"
-            prompt_multi_clients "$DEF_NODE_PRE"
-            read -rp "$(printf "  ${YELLOW}是否给这批新客户绑定后端家宽 / 住宅代理落地？[y/N]: ${R}")" ENABLE_RELAY
-            ENABLE_RELAY="${ENABLE_RELAY:-n}"
-            if [[ "$ENABLE_RELAY" =~ ^[Yy]$ ]]; then
-                prompt_relay_target
+                        ;;
+                    5)
+                        read -rp "$(printf "  ${YELLOW}-> 请输入已灰云解析到本机的自有域名 (如 self.example.com): ${R}")" SNI_SELF || SNI_SELF=""
+                        REALITY_SNI=$(clean_domain "${SNI_SELF:-}")
+                        if [[ ! "$REALITY_SNI" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
+                            printf "  ${RED}[错误] 域名格式非法: %s${R}\n" "$REALITY_SNI"
+                            exit 1
+                        fi
+                        if ! domain_resolves_to_ip "$REALITY_SNI" "$SERVER_IP"; then
+                            printf "  ${ORANGE}-> [警告] %s 当前解析 IP 与本机 (%s) 不一致（请确认已关闭 CF 小黄云）！${R}\n" "$REALITY_SNI" "$SERVER_IP"
+                            read -rp "$(printf "  ${YELLOW}是否仍要继续？[y/N]: ${R}")" _FORCE_SELF || _FORCE_SELF="n"
+                            [[ "${_FORCE_SELF:-n}" =~ ^[Yy]$ ]] || exit 1
+                        fi
+                        REALITY_SELF_STEAL="1"
+                        printf "  ${GREEN}-> 已启用 REALITY 偷自己模式: %s (Caddy 自动签证书回落 127.0.0.1:8443)${R}\n" "$REALITY_SNI"
+                        ;;
+                    *) REALITY_SNI="addons.mozilla.org" ;;
+                esac
+                DEF_NODE_PRE="VLESS-Vision-REALITY"
+                [ "$REALITY_SUBMODE" = "1" ] && DEF_NODE_PRE="VLESS-XHTTP-REALITY"
+                prompt_multi_clients "$DEF_NODE_PRE"
+                read -rp "$(printf "  ${YELLOW}是否给这批新客户绑定后端家宽 / 住宅代理落地？[y/N]: ${R}")" ENABLE_RELAY || ENABLE_RELAY="n"
+                ENABLE_RELAY="${ENABLE_RELAY:-n}"
+                if [[ "$ENABLE_RELAY" =~ ^[Yy]$ ]]; then
+                    prompt_relay_target
+                fi
             fi
         fi
         ;;
     2)
+        if [ "${AUTO_YES:-0}" = "1" ]; then
+            LISTEN_PORT=$(validate_port "${LISTEN_PORT:-${PORT:-2053}}" 2053)
+            CF_DOMAIN=$(clean_domain "${CF_DOMAIN:-cf.example.com}")
+            if [[ ! "$CF_DOMAIN" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+                echo "[错误] Cloudflare 域名格式非法: ${CF_DOMAIN}" >&2
+                exit 1
+            fi
+            CF_OPT_HOST="${CF_OPT_HOST:-www.visa.com.hk}"
+            CF_ORIGIN_GUARD="${CF_ORIGIN_GUARD:-n}"
+            CF_ECH_XMUX="${CF_ECH_XMUX:-n}"
+            NODE_PREFIX="${PREFIX:-${NODE_PREFIX:-CF-VLESS-XHTTP-TLS}}"
+            CLIENT_COUNT=$(validate_client_count "${CLIENTS:-${CLIENT_COUNT:-1}}")
+            CLIENT_REMARKS="${REMARKS:-${CLIENT_REMARKS:-}}"
+            ENABLE_RELAY="${ENABLE_RELAY:-n}"
+        else
         read -rp "$(printf "  ${YELLOW}请输入 Cloudflare 回源端口 (回车默认 2053，支持 443/2053/2083/2087/2096/8443): ${R}")" LISTEN_PORT
         check_exit_input "$LISTEN_PORT"
         LISTEN_PORT=$(validate_port "${LISTEN_PORT:-2053}" 2053)
@@ -1057,8 +1176,23 @@ case "$MODE" in
         if [[ "$ENABLE_RELAY" =~ ^[Yy]$ ]]; then
             prompt_relay_target
         fi
+        fi
         ;;
     3)
+        if [ "${AUTO_YES:-0}" = "1" ]; then
+            LISTEN_PORT=$(validate_port "${LISTEN_PORT:-${PORT:-8443}}" 8443)
+            HY2_SNI=$(clean_domain "${SNI:-${HY2_SNI:-addons.mozilla.org}}")
+            if [[ ! "$HY2_SNI" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+                printf "  ${ORANGE}-> [提示] HY2_SNI 域名格式非法 (%s)，自动回退 addons.mozilla.org${R}\n" "$HY2_SNI"
+                HY2_SNI="addons.mozilla.org"
+            fi
+            HY2_BRUTAL="${HY2_BRUTAL:-n}"
+            HY2_OBFS="${HY2_OBFS:-n}"
+            NODE_PREFIX="${PREFIX:-${NODE_PREFIX:-Hy2-PortHopping}}"
+            CLIENT_COUNT=$(validate_client_count "${CLIENTS:-${CLIENT_COUNT:-1}}")
+            CLIENT_REMARKS="${REMARKS:-${CLIENT_REMARKS:-}}"
+            ENABLE_RELAY="${ENABLE_RELAY:-n}"
+        else
         read -rp "$(printf "  ${YELLOW}请输入 Hysteria 2 本地 UDP 监听端口 (回车默认 8443 以错开 TCP 443，也可填 443): ${R}")" LISTEN_PORT
         LISTEN_PORT=$(validate_port "${LISTEN_PORT:-8443}" 8443)
         HY2_SNI_DEFAULT=$(python3 -c "import sqlite3,json,os; db='/etc/x-ui/x-ui.db'; con=sqlite3.connect(db) if os.path.exists(db) else None; rows=con.execute('SELECT stream_settings FROM inbounds WHERE enable=1 ORDER BY id DESC').fetchall() if con else []; print(next((n for (r,) in rows for n in (json.loads(r or '{}').get('realitySettings',{}).get('serverNames') or []) if n), ''))" 2>/dev/null || true)
@@ -1086,6 +1220,7 @@ case "$MODE" in
         ENABLE_RELAY="${ENABLE_RELAY:-n}"
         if [[ "$ENABLE_RELAY" =~ ^[Yy]$ ]]; then
             prompt_relay_target
+        fi
         fi
         ;;
     4)
@@ -1146,22 +1281,26 @@ case "$MODE" in
         mkdir -p /run/sshd 2>/dev/null || true
         SSH_PORT_SHOW=$( (sshd -T 2>/dev/null || true) | awk '$1=="port"{print $2; exit}' )
         SSH_PORT_SHOW="${SSH_PORT_SHOW:-22}"
-        SERVER_IPV6=$(curl -6fsSm 3 https://api6.ipify.org 2>/dev/null || curl -6fsSm 3 https://ipv6.icanhazip.com 2>/dev/null || true)
+        if [ -z "${SERVER_IPV6:-}" ]; then
+            SERVER_IPV6=$(curl -6fsSm 3 https://api6.ipify.org 2>/dev/null || curl -6fsSm 3 https://ipv6.icanhazip.com 2>/dev/null || true)
+        fi
         SERVER_IPV6=$(printf "%s" "$SERVER_IPV6" | tr -d '[:space:]')
         if [[ ! "$SERVER_IPV6" =~ ^[0-9a-fA-F:]+$ ]] || [[ "$SERVER_IPV6" != *:* ]]; then
             SERVER_IPV6=""
         fi
-        EXPORT_V6="n"
+        EXPORT_V6="${EXPORT_V6:-n}"
         if [ -n "$SERVER_IPV6" ] && [[ "$SERVER_IP" != *:* ]]; then
-            printf "  ${CYAN}检测到本机为 IPv4 + IPv6 双栈环境${R} (IPv4: ${SERVER_IP} | IPv6: ${SERVER_IPV6})\n"
-            printf "  ${YELLOW}[风险提示]${R} 多数机房 IPv6 段较脏且易绕路；使用 Claude / OpenAI 等 AI 时，\n"
-            printf "             若客户端未做好分流或未关本地 v6，极易暴露真实/机房 v6 触发风控封号。\n"
-            printf "             （本脚本服务端出站已锁死 IPv4，v6 仅建议作为 v4 被墙或校园网时的备用入口）\n"
-            printf "  ${GREEN}[1]${R} 仅导出 IPv4 节点（推荐默认 · 最稳防 AI 暴露）\n"
-            printf "  ${YELLOW}[2]${R} 双栈同端口导出（同时输出 IPv4 + IPv6 备用入口链接与 Clash YAML）\n"
-            read -rp "$(printf "  ${YELLOW}请选择导出方式 [1-2] (回车默认 1): ${R}")" _exp_v6_choice
-            [ "$_exp_v6_choice" = "2" ] && EXPORT_V6="y"
-            echo ""
+            if [ -t 0 ] && [ "${AUTO_YES:-0}" != "1" ]; then
+                printf "  ${CYAN}检测到本机为 IPv4 + IPv6 双栈环境${R} (IPv4: ${SERVER_IP} | IPv6: ${SERVER_IPV6})\n"
+                printf "  ${YELLOW}[风险提示]${R} 多数机房 IPv6 段较脏且易绕路；使用 Claude / OpenAI 等 AI 时，\n"
+                printf "             若客户端未做好分流或未关本地 v6，极易暴露真实/机房 v6 触发风控封号。\n"
+                printf "             （本脚本服务端出站已锁死 IPv4，v6 仅建议作为 v4 被墙或校园网时的备用入口）\n"
+                printf "  ${GREEN}[1]${R} 仅导出 IPv4 节点（推荐默认 · 最稳防 AI 暴露）\n"
+                printf "  ${YELLOW}[2]${R} 双栈同端口导出（同时输出 IPv4 + IPv6 备用入口链接与 Clash YAML）\n"
+                read -rp "$(printf "  ${YELLOW}请选择导出方式 [1-2] (回车默认 1): ${R}")" _exp_v6_choice || _exp_v6_choice="1"
+                [ "${_exp_v6_choice:-1}" = "2" ] && EXPORT_V6="y"
+                echo ""
+            fi
         fi
         SERVER_IP="$SERVER_IP" SERVER_IPV6="$SERVER_IPV6" EXPORT_V6="$EXPORT_V6" SSH_PORT_SHOW="$SSH_PORT_SHOW" python3 - << 'EXPPY'
 import sqlite3, json, os, subprocess, urllib.parse, base64, shutil
@@ -1175,7 +1314,7 @@ def print_qr(url):
 
 server_ip = os.environ.get('SERVER_IP', 'YOUR_SERVER_IP')
 server_ipv6 = os.environ.get('SERVER_IPV6', '').strip()
-export_v6 = (os.environ.get('EXPORT_V6', 'n').lower() == 'y' and bool(server_ipv6) and ':' not in server_ip)
+export_v6 = (os.environ.get('EXPORT_V6', 'n').lower() in ('y', '1', 'yes', 'true') and bool(server_ipv6) and ':' not in server_ip)
 uri_ip = f"[{server_ip}]" if ":" in server_ip and not server_ip.startswith("[") else server_ip
 ssh_port = os.environ.get('SSH_PORT_SHOW', '22')
 db_path = '/etc/x-ui/x-ui.db'
@@ -1222,7 +1361,10 @@ if os.path.exists(db_path):
                         fl = f"&flow={flow}" if flow else ""
                         link = f"vless://{u}@{uri_ip}:{port}?type=tcp&security=reality&pbk={pbk}&fp=chrome&sni={sni}&sid={sid}&spx=%2F{fl}{pq_str}#{r_enc}"
                     print(f"  [{label}] {link}")
-                    safe_lb = (label or f'VLESS-{port}').replace('"', '\\"')
+                    lb_raw = label or f'VLESS-{port}'
+                    j_lb = json.dumps(lb_raw, ensure_ascii=False)
+                    j_lb_v6 = json.dumps(f"{lb_raw}-v6备用入口", ensure_ascii=False)
+                    loon_nm = lb_raw.replace('=', '-').replace(',', '-')
                     if net == 'xhttp':
                         xh_c = st.get('xhttpSettings', {})
                         xh_p = json.dumps(xh_c.get('path', '/vless-xhttp'), ensure_ascii=False)
@@ -1230,12 +1372,18 @@ if os.path.exists(db_path):
                         clash_extra = f", network: xhttp, xhttp-opts: {{path: {xh_p}, mode: {xh_m}}}"
                     else:
                         clash_extra = f", flow: {flow}" if flow else ""
-                    print(f'    [Clash/Mihomo] - {{name: "{safe_lb}", type: vless, server: "{server_ip}", port: {port}, uuid: "{u}", udp: true, tls: true{clash_extra}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
+                    print(f'    [Clash/Mihomo] - {{name: {j_lb}, type: vless, server: "{server_ip}", port: {port}, uuid: "{u}", udp: true, tls: true{clash_extra}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
+                    if net != 'xhttp':
+                        fl_l = f", flow={flow}" if flow else ""
+                        print(f'    [Loon] {loon_nm} = VLESS, {server_ip}, {port}, "{u}", transport=tcp{fl_l}, public-key="{pbk}", short-id={sid}, over-tls=true, sni={sni}, tls-profile=chrome147, udp=true')
                     print_qr(link)
                     if export_v6:
                         link_v6 = link.replace(f"@{uri_ip}:{port}?", f"@[{server_ipv6}]:{port}?", 1) + "-v6%E5%A4%87%E7%94%A8%E5%85%A5%E5%8F%A3"
                         print(f"  [{label}-v6备用入口] {link_v6}")
-                        print(f'    [Clash/Mihomo] - {{name: "{safe_lb}-v6备用入口", type: vless, server: "{server_ipv6}", port: {port}, uuid: "{u}", udp: true, tls: true{clash_extra}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
+                        print(f'    [Clash/Mihomo] - {{name: {j_lb_v6}, type: vless, server: "{server_ipv6}", port: {port}, uuid: "{u}", udp: true, tls: true{clash_extra}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}')
+                        if net != 'xhttp':
+                            fl_l = f", flow={flow}" if flow else ""
+                            print(f'    [Loon] {loon_nm}-v6备用入口 = VLESS, {server_ipv6}, {port}, "{u}", transport=tcp{fl_l}, public-key="{pbk}", short-id={sid}, over-tls=true, sni={sni}, tls-profile=chrome147, udp=true')
                     found += 1
                 elif sec == 'tls':
                     sni = st.get('tlsSettings', {}).get('serverName', server_ip)
@@ -1265,8 +1413,8 @@ if os.path.exists(db_path):
                             lbl = remark if len(ss_cls) == 1 else f"{remark}-{cl.get('email') or idx_c+1}"
                             cred = base64.urlsafe_b64encode(f"{method}:{full_pwd}".encode()).decode().rstrip('=')
                             print(f"  [{lbl}] ss://{cred}@{uri_ip}:{port}#{urllib.parse.quote(lbl or f'SS-{port}')}")
-                            safe_rk = (lbl or f'SS-{port}').replace('"', '\\"')
-                            print(f'    [Clash/Mihomo] - {{name: "{safe_rk}", type: ss, server: "{server_ip}", port: {port}, cipher: "{method}", password: "{full_pwd}", udp: true}}')
+                            j_rk = json.dumps(lbl or f'SS-{port}', ensure_ascii=False)
+                            print(f'    [Clash/Mihomo] - {{name: {j_rk}, type: ss, server: "{server_ip}", port: {port}, cipher: "{method}", password: {json.dumps(full_pwd, ensure_ascii=False)}, udp: true}}')
                             print(f"    (家宽中转参数: IP={server_ip} | PORT={port} | PASS={full_pwd})")
                             found += 1
                     else:
@@ -1274,8 +1422,8 @@ if os.path.exists(db_path):
                 else:
                     cred = base64.urlsafe_b64encode(f"{method}:{pwd}".encode()).decode().rstrip('=')
                     print(f"  [{remark}] ss://{cred}@{uri_ip}:{port}#{urllib.parse.quote(remark or f'SS-{port}')}")
-                    safe_rk = (remark or f'SS-{port}').replace('"', '\\"')
-                    print(f'    [Clash/Mihomo] - {{name: "{safe_rk}", type: ss, server: "{server_ip}", port: {port}, cipher: "{method}", password: "{pwd}", udp: true}}')
+                    j_rk = json.dumps(remark or f'SS-{port}', ensure_ascii=False)
+                    print(f'    [Clash/Mihomo] - {{name: {j_rk}, type: ss, server: "{server_ip}", port: {port}, cipher: "{method}", password: {json.dumps(pwd, ensure_ascii=False)}, udp: true}}')
                     print(f"    (家宽中转参数: IP={server_ip} | PORT={port} | PASS={pwd})")
                     found += 1
 
@@ -1595,6 +1743,11 @@ ISPPY
         ;;
 esac
 
+if [ ! -d /run/systemd/system ] || ! command -v systemctl >/dev/null 2>&1; then
+    echo "[错误] 未检测到运行中的 systemd（如无 systemd 的 Docker/LXC 容器），setup.sh 部署模式依赖 systemd 守护服务！无 systemd 环境请改用 pure.sh。" >&2
+    exit 1
+fi
+
 # ------------------------------------------------------------------------------
 # 阶段一：改前自动原厂快照 + 系统底层优化、Swap 兜底、日志收敛、TCP 25 封禁与 Fail2ban
 # ------------------------------------------------------------------------------
@@ -1671,6 +1824,8 @@ if swapon --show=NAME --noheadings 2>/dev/null | grep -qx "/swapfile"; then
     awk '!/^[[:space:]]*#/ && $1=="/swapfile"{found=1} END{exit !found}' /etc/fstab 2>/dev/null || echo "/swapfile none swap sw,nofail 0 0" >> /etc/fstab
 fi
 
+SMTP_GUARD_OK=0
+CONFUSED_TCP_GUARD_OK=0
 if command -v nft >/dev/null 2>&1; then
     mkdir -p /etc/nftables.d
     cat << 'EOF' > /etc/nftables.d/smtp-guard.nft
@@ -1685,17 +1840,6 @@ table inet smtp_guard {
 EOF
     if nft -f /etc/nftables.d/smtp-guard.nft 2>/dev/null; then
         SMTP_GUARD_OK=1
-    else
-        SMTP_GUARD_OK=0
-        echo "  [警告] nftables 加载 smtp-guard 失败，尝试回退 iptables 封禁出站 TCP 25..." >&2
-        if command -v iptables >/dev/null 2>&1; then
-            if (iptables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || iptables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null); then
-                SMTP_GUARD_OK=2
-            fi
-            ip6tables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
-        fi
-    fi
-    if [ "${SMTP_GUARD_OK:-0}" = "1" ]; then
         cat << 'EOF' > /etc/systemd/system/smtp-guard.service
 [Unit]
 Description=Block Outbound TCP 25 (SMTP Anti-Spam)
@@ -1712,10 +1856,11 @@ ExecStop=/usr/sbin/nft delete table inet smtp_guard
 WantedBy=multi-user.target
 EOF
         systemctl daemon-reload && systemctl enable --now smtp-guard.service >/dev/null 2>&1 || true
+    else
+        echo "  [警告] nftables 加载 smtp-guard 失败，尝试回退 iptables 封禁出站 TCP 25..." >&2
     fi
 
     # CVE-2026-157840 (ConfusedTCP): 零重启独立 nftables 表拦截伪造 127.0.0.6 的外部 ICMPv4 报文
-    CONFUSED_TCP_GUARD_OK=0
     _ctcp_need=$(awk -v v="$(uname -r 2>/dev/null || echo 0.0)" 'BEGIN{split(v,a,"[^0-9]+"); maj=a[1]+0; min=a[2]+0; print (maj<7 || (maj==7 && min<4)) ? 1 : 0}')
     if [ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 0)" = "1" ] || [ "${_ctcp_need:-1}" = "0" ]; then
         CONFUSED_TCP_GUARD_OK=2
@@ -1749,6 +1894,35 @@ ExecStop=${NFT_BIN} delete table ip confused_tcp_guard
 WantedBy=multi-user.target
 EOF
             systemctl daemon-reload && systemctl enable --now confused-tcp-guard.service >/dev/null 2>&1 || true
+        fi
+    fi
+fi
+if [ "$SMTP_GUARD_OK" = "0" ] && command -v iptables >/dev/null 2>&1; then
+    if (iptables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || iptables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null); then
+        SMTP_GUARD_OK=2
+    fi
+    ip6tables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
+    if [ "$SMTP_GUARD_OK" = "2" ]; then
+        if command -v netfilter-persistent >/dev/null 2>&1 && netfilter-persistent save >/dev/null 2>&1; then
+            :
+        else
+            IPT_BIN=$(command -v iptables)
+            IP6T_BIN=$(command -v ip6tables || true)
+            cat << EOF > /etc/systemd/system/smtp-guard-iptables.service
+[Unit]
+Description=Block Outbound TCP 25 via iptables (SMTP Anti-Spam Fallback)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '${IPT_BIN} -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ${IPT_BIN} -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset; [ -n "${IP6T_BIN}" ] && (${IP6T_BIN} -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ${IP6T_BIN} -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true) || true'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+            systemctl daemon-reload && systemctl enable --now smtp-guard-iptables.service >/dev/null 2>&1 || true
         fi
     fi
 fi
@@ -1848,7 +2022,11 @@ if [ ! -L /etc/resolv.conf ] && [ -f /etc/resolv.conf ]; then
     echo "options timeout:1 attempts:2" >> /etc/resolv.conf 2>/dev/null || true
 elif systemctl is-active --quiet systemd-resolved 2>/dev/null; then
     mkdir -p /etc/systemd/resolved.conf.d
-    printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\nFallbackDNS=1.0.0.1 9.9.9.9\n" > /etc/systemd/resolved.conf.d/99-fast-dns.conf
+    if has_ipv4_egress; then
+        printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\nFallbackDNS=1.0.0.1 9.9.9.9\n" > /etc/systemd/resolved.conf.d/99-fast-dns.conf
+    else
+        printf "[Resolve]\nDNS=2606:4700:4700::1111 2001:4860:4860::8888\nFallbackDNS=2606:4700:4700::1001 2620:fe::fe\n" > /etc/systemd/resolved.conf.d/99-fast-dns.conf
+    fi
     systemctl restart systemd-resolved 2>/dev/null || true
 fi
 
@@ -1960,7 +2138,7 @@ if [ "$MODE" = "4" ]; then
     if [ "${SMTP_GUARD_OK:-0}" = "1" ]; then
         echo "  出站 TCP 25: 已通过 smtp-guard.service (nftables) 默认封禁"
     elif [ "${SMTP_GUARD_OK:-0}" = "2" ]; then
-        echo "  出站 TCP 25: 已通过 iptables 临时封禁（nftables 不可用，重启后需手动持久化）"
+        echo "  出站 TCP 25: 已通过 iptables 封禁并配置开机持久化"
     else
         echo "  出站 TCP 25: [警告] 防火墙加载失败，未能封禁出站 TCP 25（请检查内核模块或权限）"
     fi
@@ -2025,11 +2203,12 @@ FRESH_XUI_PASS=""
 FRESH_XUI_INSTALLED=0
 if [ ! -x /usr/local/x-ui/x-ui ]; then
     FRESH_XUI_INSTALLED=1
-    install -m 600 /dev/null /tmp/xui_install.log
+    XUI_INSTALL_LOG="${SCRIPT_TMPDIR}/xui_install.log"
+    install -m 600 /dev/null "$XUI_INSTALL_LOG"
     # 实时流式输出安装进度，喂足多次 n 并加 300s 超时防上游交互或下载卡死
-    (printf 'n\nn\nn\nn\nn\n' | timeout 300 bash <(curl -fsSL --connect-timeout 15 --max-time 30 "https://raw.githubusercontent.com/MHSanaei/3x-ui/${XUI_VERSION}/install.sh") "$XUI_VERSION" 2>&1 || true) | tee /tmp/xui_install.log
-    FRESH_XUI_PASS=$(sed 's/\x1b\[[0-9;]*m//g' /tmp/xui_install.log | awk -F':' '/Password:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' || true)
-    rm -f /tmp/xui_install.log
+    (printf 'n\nn\nn\nn\nn\n' | timeout 300 bash <(curl -fsSL --connect-timeout 15 --max-time 30 "https://raw.githubusercontent.com/MHSanaei/3x-ui/${XUI_VERSION}/install.sh") "$XUI_VERSION" 2>&1 || true) | tee "$XUI_INSTALL_LOG"
+    FRESH_XUI_PASS=$(sed 's/\x1b\[[0-9;]*m//g' "$XUI_INSTALL_LOG" | awk -F':' '/Password:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' || true)
+    rm -f "$XUI_INSTALL_LOG"
 fi
 if [ ! -x /usr/local/x-ui/x-ui ]; then
     echo "[错误] 3x-ui 安装失败，未检测到 /usr/local/x-ui/x-ui！"
@@ -2173,6 +2352,11 @@ elif [ "$MODE" = "1" ] && [ "$REALITY_SUBMODE" = "3" ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
+# 若为 REALITY 偷自己模式，在停止 x-ui 前先完成 Caddy 安装与 ACME 证书签发，避免装包与轮询期间老客户断流
+if [ "$MODE" = "1" ] && [ "${REALITY_SELF_STEAL:-0}" = "1" ]; then
+    setup_reality_self_steal_caddy "$REALITY_SNI"
+fi
+
 if systemctl is-active --quiet x-ui 2>/dev/null; then
     XUI_STOPPED_BY_SCRIPT=1
 fi
@@ -2182,11 +2366,14 @@ cp -f "${XRAY_DL_DIR}/geoip.dat" /usr/local/x-ui/bin/geoip.dat 2>/dev/null || tr
 cp -f "${XRAY_DL_DIR}/geosite.dat" /usr/local/x-ui/bin/geosite.dat 2>/dev/null || true
 rm -rf "$XRAY_DL_DIR"
 
-mkdir -p /etc/x-ui
+install -d -m 700 /etc/x-ui
 if [ ! -f /etc/x-ui/panel_local.key ] || [ ! -f /etc/x-ui/panel_local.crt ]; then
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -days 3650 -nodes \
-      -keyout /etc/x-ui/panel_local.key -out /etc/x-ui/panel_local.crt \
-      -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" 2>/dev/null
+    (
+        umask 077
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -days 3650 -nodes \
+          -keyout /etc/x-ui/panel_local.key -out /etc/x-ui/panel_local.crt \
+          -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" 2>/dev/null
+    )
 fi
 chmod 700 /etc/x-ui && chmod 600 /etc/x-ui/panel_local.key && chmod 644 /etc/x-ui/panel_local.crt
 
@@ -2204,30 +2391,33 @@ if [ "$MODE" = "2" ]; then
         NEED_CF_CERT="1"
     fi
     if [ "$NEED_CF_CERT" = "1" ]; then
-        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -days 3650 -nodes \
-          -keyout /etc/x-ui/cf.key -out /etc/x-ui/cf.crt \
-          -subj "/CN=${CF_DOMAIN}" -addext "subjectAltName=DNS:${CF_DOMAIN}" 2>/dev/null
+        (
+            umask 077
+            openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -days 3650 -nodes \
+              -keyout /etc/x-ui/cf.key -out /etc/x-ui/cf.crt \
+              -subj "/CN=${CF_DOMAIN}" -addext "subjectAltName=DNS:${CF_DOMAIN}" 2>/dev/null
+        )
     fi
     chmod 644 /etc/x-ui/cf.crt && chmod 600 /etc/x-ui/cf.key
 fi
 
 if [ "$MODE" = "3" ]; then
     HY2_SNI="${HY2_SNI:-addons.mozilla.org}"
-    mkdir -p /etc/hysteria
+    install -d -m 750 /etc/hysteria
     CUR_HY2_CN=$(openssl x509 -in /etc/hysteria/server.crt -noout -subject 2>/dev/null | sed -n 's/.*CN[[:space:]]*=[[:space:]]*\([^,/]*\).*/\1/p' || true)
     if [ ! -f /etc/hysteria/server.crt ] || [ ! -f /etc/hysteria/server.key ] || [ "$CUR_HY2_CN" != "$HY2_SNI" ]; then
-        openssl ecparam -genkey -name secp384r1 -out /etc/hysteria/server.key
-        openssl req -new -x509 -days 3650 -key /etc/hysteria/server.key -out /etc/hysteria/server.crt \
-          -subj "/CN=${HY2_SNI}" -addext "subjectAltName=DNS:${HY2_SNI}" 2>/dev/null
+        (
+            umask 077
+            openssl ecparam -genkey -name secp384r1 -out /etc/hysteria/server.key
+            openssl req -new -x509 -days 3650 -key /etc/hysteria/server.key -out /etc/hysteria/server.crt \
+              -subj "/CN=${HY2_SNI}" -addext "subjectAltName=DNS:${HY2_SNI}" 2>/dev/null
+        )
     fi
     chmod 644 /etc/hysteria/server.crt
     chmod 640 /etc/hysteria/server.key
 fi
 
-if [ "$MODE" = "1" ] && [ "$REALITY_SELF_STEAL" = "1" ]; then
-    setup_reality_self_steal_caddy "$REALITY_SNI"
-fi
-
+_db_bak=""
 if [ -s /etc/x-ui/x-ui.db ]; then
     _db_bak="/etc/x-ui/x-ui.db.bak.$(date +%s)"
     [ -e "$_db_bak" ] && _db_bak="${_db_bak}.$$"
@@ -2237,9 +2427,11 @@ if [ -s /etc/x-ui/x-ui.db ]; then
     find /etc/x-ui -maxdepth 1 -type f ! -path "$_db_bak" -regextype posix-extended -regex '.*/x-ui\.db\.bak\.[0-9]+(\.[0-9]+)?$' 2>/dev/null \
         | sort -r | tail -n +5 | xargs -r rm -f || true
 fi
+HAS_V4_EGRESS="1"
+has_ipv4_egress || HAS_V4_EGRESS="0"
 SETUP_RESULT_FILE="${SCRIPT_TMPDIR}/setup_result.txt"
 install -m 600 /dev/null "$SETUP_RESULT_FILE"
-XRAY_BUF=$([ "${MEM_MB:-1000}" -le 700 ] && echo 32 || echo 64) \
+HAS_IPV4_EGRESS="$HAS_V4_EGRESS" XRAY_BUF=$([ "${MEM_MB:-1000}" -le 700 ] && echo 32 || echo 64) \
 MODE="$MODE" REALITY_SUBMODE="$REALITY_SUBMODE" LISTEN_PORT="$LISTEN_PORT" \
 REALITY_SNI="$REALITY_SNI" REALITY_SELF_STEAL="$REALITY_SELF_STEAL" CF_DOMAIN="$CF_DOMAIN" CF_OPT_HOST="${CF_OPT_HOST:-}" CF_ECH_XMUX="${CF_ECH_XMUX:-n}" SERVER_IP="$SERVER_IP" \
 ENABLE_RELAY="$ENABLE_RELAY" RES_PROTO="${RES_PROTO:-ss}" RES_IP="$RES_IP" RES_PORT="$RES_PORT" RES_USER="${RES_USER:-}" RES_SS_PASS="$RES_SS_PASS" \
@@ -2260,7 +2452,7 @@ cf_ech_xmux = os.environ.get('CF_ECH_XMUX', 'n').strip().lower() == 'y'
 server_ip = os.environ['SERVER_IP']
 enable_relay = os.environ['ENABLE_RELAY'].lower() == 'y'
 res_proto = (os.environ.get('RES_PROTO') or 'ss').strip().lower()
-res_ip = os.environ['RES_IP'].strip()
+res_ip = os.environ['RES_IP'].strip().strip('[]')
 res_port = os.environ['RES_PORT'].strip()
 res_user = os.environ.get('RES_USER', '').strip()
 res_ss_pass = os.environ['RES_SS_PASS'].strip()
@@ -2303,14 +2495,32 @@ lvl0.update({
     'statsUserUplink': True, 'statsUserDownlink': True, 'statsUserOnline': True
 })
 
+def detect_ipv6_only(srv_ip):
+    env_v = os.environ.get('HAS_IPV4_EGRESS', '').strip()
+    if env_v in ('0', '1'):
+        return env_v == '0'
+    if ':' in srv_ip:
+        return True
+    try:
+        r4 = subprocess.check_output(['ip', '-4', 'route', 'show', 'default'], text=True, stderr=subprocess.DEVNULL).strip()
+        if r4:
+            return False
+        r6 = subprocess.check_output(['ip', '-6', 'route', 'show', 'default'], text=True, stderr=subprocess.DEVNULL).strip()
+        if r6:
+            return True
+    except Exception:
+        pass
+    return False
+
+domain_strategy = 'UseIP' if detect_ipv6_only(server_ip) else 'UseIPv4'
 outbounds = cfg.setdefault('outbounds', [])
 if not outbounds:
-    outbounds.append({"protocol": "freedom", "settings": {}, "streamSettings": {"sockopt": {"domainStrategy": "UseIPv4"}}, "tag": "direct"})
+    outbounds.append({"protocol": "freedom", "settings": {}, "streamSettings": {"sockopt": {"domainStrategy": domain_strategy}}, "tag": "direct"})
 else:
     for ob in outbounds:
         if ob.get('protocol') == 'freedom':
             ob.setdefault('settings', {}).pop('domainStrategy', None)
-            ob.setdefault('streamSettings', {}).setdefault('sockopt', {})['domainStrategy'] = 'UseIPv4'
+            ob.setdefault('streamSettings', {}).setdefault('sockopt', {})['domainStrategy'] = domain_strategy
 if not any(ob.get('tag') == 'blocked' for ob in outbounds):
     outbounds.append({"protocol": "blackhole", "settings": {}, "tag": "blocked"})
 
@@ -2530,7 +2740,7 @@ if mode == '1' and submode == '3':
     print(f"SS_IP={server_ip}")
     print(f"SS_PORT={port}")
     print(f"SS_PASS={real_pass}")
-    print(f'CLASH_YAML_ITEM=Residential-SS2022\t- {{name: "Residential-SS2022", type: ss, server: "{server_ip}", port: {port}, cipher: "2022-blake3-aes-256-gcm", password: "{real_pass}", udp: true}}')
+    print(f'CLASH_YAML_ITEM=Residential-SS2022\t- {{name: "Residential-SS2022", type: ss, server: "{server_ip}", port: {port}, cipher: "2022-blake3-aes-256-gcm", password: {json.dumps(real_pass, ensure_ascii=False)}, udp: true}}')
 
 elif mode == '1':
     out = subprocess.check_output([xray_bin, 'x25519'], text=True)
@@ -2803,13 +3013,15 @@ if [ "$MODE" = "3" ]; then
     socks5:
       addr: 127.0.0.1:10855"
     else
+        HY2_DIRECT_MODE="4"
+        has_ipv4_egress || HY2_DIRECT_MODE="6"
         ACL_GEOIP_LINE="  geoip: /usr/local/x-ui/bin/geoip.dat"
         ACL_CN_LINE="    - reject(geoip:cn)"
         OUTBOUND_BLOCK="outbounds:
   - name: direct
     type: direct
     direct:
-      mode: 4"
+      mode: ${HY2_DIRECT_MODE}"
     fi
 
     HY2_LINKS_FILE="${SCRIPT_TMPDIR}/hy2_links.txt"
@@ -2828,12 +3040,13 @@ if [ "$MODE" = "3" ]; then
     if [[ "${HY2_OBFS:-n}" =~ ^[Yy]$ ]]; then
         HY2_OBFS_PASS="${HY2_OBFS_PASS:-$(openssl rand -base64 24 | tr -dc 'a-zA-Z0-9' | head -c 24)}"
         HY2_OBFS_ENC=$(HY2_OBFS_PASS="$HY2_OBFS_PASS" python3 -c "import os, urllib.parse; print(urllib.parse.quote(os.environ['HY2_OBFS_PASS'], safe=''))")
+        HY2_OBFS_SAFE=$(printf '%s' "$HY2_OBFS_PASS" | sed 's/\\/\\\\/g; s/"/\\"/g')
         HY2_OBFS_Q="&obfs=salamander&obfs-password=${HY2_OBFS_ENC}"
-        HY2_OBFS_CLASH=", obfs: salamander, obfs-password: \"${HY2_OBFS_PASS}\""
+        HY2_OBFS_CLASH=", obfs: salamander, obfs-password: \"${HY2_OBFS_SAFE}\""
         HY2_OBFS_BLOCK="obfs:
   type: salamander
   salamander:
-    password: \"${HY2_OBFS_PASS}\""
+    password: \"${HY2_OBFS_SAFE}\""
     fi
     HY2_HAS_USERPASS=0
     HY2_HAS_SINGLE_PASS=0
@@ -2957,15 +3170,35 @@ RemainAfterExit=yes
 WantedBy=multi-user.target
 EOF
     systemctl daemon-reload && systemctl enable --now hy2-port-hopping.service
-    systemctl enable --now hysteria-server && systemctl restart hysteria-server
+    systemctl enable --now hysteria-server >/dev/null 2>&1 || true
+    systemctl restart hysteria-server || true
+    sleep 2
+    if ! systemctl is-active --quiet hysteria-server; then
+        echo "[错误] hysteria-server 启动失败，最近日志如下：" >&2
+        journalctl -u hysteria-server -n 20 --no-pager >&2 || true
+        exit 1
+    fi
 fi
 
 # 每周日 04:00 平滑重启 x-ui 释放内存缓存
 if command -v crontab >/dev/null 2>&1; then
     ( (crontab -l 2>/dev/null | grep -v "systemctl restart x-ui") || true; echo "0 4 * * 0 systemctl restart x-ui" ) | crontab - 2>/dev/null || true
 fi
-systemctl enable --now x-ui
-systemctl restart x-ui
+systemctl enable --now x-ui >/dev/null 2>&1 || true
+systemctl restart x-ui || true
+sleep 2
+if ! systemctl is-active --quiet x-ui; then
+    echo "[错误] x-ui 服务重启后未能保持运行，正在输出日志并自动回滚数据库..." >&2
+    journalctl -u x-ui -n 25 --no-pager >&2 || true
+    if [ -n "${_db_bak:-}" ] && [ -f "$_db_bak" ]; then
+        cp -f "$_db_bak" /etc/x-ui/x-ui.db
+        chmod 600 /etc/x-ui/x-ui.db 2>/dev/null || true
+        systemctl restart x-ui 2>/dev/null || true
+        echo "[恢复] 已自动还原备份数据库 ${_db_bak} 并尝试恢复 x-ui 服务。" >&2
+    fi
+    XUI_STOPPED_BY_SCRIPT=0
+    exit 1
+fi
 XUI_STOPPED_BY_SCRIPT=0
 
 PANEL_PORT=$(python3 -c "import sqlite3; r=sqlite3.connect('/etc/x-ui/x-ui.db').execute(\"SELECT value FROM settings WHERE key='webPort' LIMIT 1\").fetchone(); print(r[0].strip() if r and r[0] else '54321')" 2>/dev/null | tr -dc '0-9' || true)

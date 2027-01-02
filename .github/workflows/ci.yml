@@ -16,13 +16,12 @@ jobs:
 
       - name: Bash syntax check (bash -n)
         run: |
-          bash -n setup.sh
-          bash -n pure.sh
-          echo "setup.sh and pure.sh syntax OK"
+          bash -n setup.sh pure.sh scripts/*.sh
+          echo "setup.sh, pure.sh, and scripts/*.sh syntax OK"
 
       - name: ShellCheck error-level audit
         run: |
-          shellcheck -S error setup.sh pure.sh
+          shellcheck -S error setup.sh pure.sh scripts/*.sh
           echo "ShellCheck error-level audit OK"
 
       - name: Verify embedded Python blocks compile
@@ -39,17 +38,31 @@ jobs:
                   print(f"  Block #{idx} ({tag}): syntax OK")
           PY
 
-      - name: Verify cross-script consistency (SNI pool, TCP 25, curl timeouts)
+      - name: Verify cross-script consistency, LF endings, helper SHA256, & markdown links
         run: |
           python3 - << 'PY'
-          import glob, re
-          s_setup = open("setup.sh", encoding="utf-8").read()
-          s_pure = open("pure.sh", encoding="utf-8").read()
+          import glob, pathlib, re
+
+          root = pathlib.Path(".").resolve()
+          for p in sorted(list(root.glob("*.sh")) + list(root.glob("scripts/*.sh")) + list(root.glob("scripts/*.py"))):
+              raw = p.read_bytes()
+              assert not raw.startswith(b"\xef\xbb\xbf"), f"{p}: unexpected UTF-8 BOM"
+              assert b"\r" not in raw, f"{p}: unexpected CRLF line endings"
+
+          s_setup = (root / "setup.sh").read_text(encoding="utf-8")
+          s_pure = (root / "pure.sh").read_text(encoding="utf-8")
           for name, src in (("setup.sh", s_setup), ("pure.sh", s_pure)):
               assert "smtp_guard" in src, f"{name}: missing smtp_guard TCP 25 block"
-              assert "www.gentoo.org" in src and "addons.mozilla.org" in src, f"{name}: missing core SNI fallback pool"
+              assert "confused_tcp_guard" in src, f"{name}: missing confused_tcp_guard block"
+              assert "www.python.org" in src and "addons.mozilla.org" in src, f"{name}: missing core SNI fallback pool"
               assert "mktemp -d" in src, f"{name}: missing mktemp -d isolated tmpdir"
               assert "SHA2-256=" in src, f"{name}: missing Xray-core .dgst SHA256 verification"
+
+          for hp in sorted(glob.glob("scripts/*.sh")):
+              hsrc = open(hp, encoding="utf-8").read()
+              assert "verify_sha256_file" in hsrc, f"{hp}: missing verify_sha256_file SHA256 guard"
+              assert "RETURN" not in hsrc, f"{hp}: must use EXIT trap instead of RETURN trap"
+
           for name in ["setup.sh", "pure.sh"] + sorted(glob.glob("scripts/*.sh")):
               src = open(name, encoding="utf-8").read()
               for idx, line in enumerate(src.splitlines(), 1):
@@ -58,17 +71,37 @@ jobs:
                       continue
                   if re.search(r"\bcurl\b[^\n]*(\s-o\s|\s-1sLf\b)", st) and "--max-time" not in st and not re.search(r"-[A-Za-z]*m\s+\d+", st):
                       raise AssertionError(f"{name}:L{idx} bare curl download without timeout: {st}")
-          print("Cross-script consistency & security guardrails OK")
+
+          for md in sorted(root.rglob("*.md")):
+              txt = md.read_text(encoding="utf-8")
+              for m in re.finditer(r"\[[^\]]*\]\(([^)]+)\)", txt):
+                  u = m.group(1).split("#", 1)[0].strip()
+                  if not u or u.startswith(("mailto:", "javascript:")):
+                      continue
+                  if u.startswith(("http://", "https://")):
+                      gh_m = re.match(r"^https://github\.com/CatEacc/vps-xray-runbook/(?:blob|tree)/main/(.+)$", u)
+                      if gh_m:
+                          target = root / gh_m.group(1)
+                          assert target.exists(), f"{md}: broken repo GitHub link: {u}"
+                  else:
+                      target = (md.parent / u).resolve()
+                      assert target.exists(), f"{md}: broken relative link: {u}"
+          print("Cross-script consistency, LF endings, helper SHA256 & markdown links OK")
           PY
 
-      - name: Smoke-test read-only SNI check mode
+      - name: Smoke-test non-root read-only SNI check mode
         run: |
-          sudo bash setup.sh sni www.gentoo.org
-          sudo bash pure.sh sni www.gentoo.org
+          bash setup.sh sni www.python.org
+          MODE=sni bash pure.sh "" www.python.org
 
-      - name: Validate config.example.json with official Xray-core v26.12.31
+      - name: Validate config.example.json with official Xray-core v26.12.31 (SHA256 verified)
         run: |
-          curl -fsSL -o /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/v26.12.31/Xray-linux-64.zip"
+          XRAY_URL="https://github.com/XTLS/Xray-core/releases/download/v26.12.31/Xray-linux-64.zip"
+          curl -fsSL --connect-timeout 15 --max-time 120 -o /tmp/xray.zip "$XRAY_URL"
+          curl -fsSL --connect-timeout 10 --max-time 30 -o /tmp/xray.zip.dgst "${XRAY_URL}.dgst"
+          EXP_SHA="$(awk -F'= ' '/^SHA2-256=/{print $2; exit}' /tmp/xray.zip.dgst | tr -d '\r\n ')"
+          test -n "$EXP_SHA"
+          echo "${EXP_SHA}  /tmp/xray.zip" | sha256sum -c -
           python3 -m zipfile -e /tmp/xray.zip /tmp/xray-ci/
           chmod +x /tmp/xray-ci/xray
           python3 - << 'PY'
@@ -79,8 +112,108 @@ jobs:
           c["inbounds"][0]["streamSettings"]["realitySettings"]["privateKey"] = priv
           open("/tmp/test_cfg.json", "w", encoding="utf-8").write(json.dumps(c))
           subprocess.check_call(["/tmp/xray-ci/xray", "run", "-test", "-config", "/tmp/test_cfg.json"])
-          print("config.example.json passed Xray-core v26.12.31 run -test")
+          print("config.example.json passed Xray-core v26.12.31 SHA256 + run -test")
           PY
+
+      - name: Regression tests (Mihomo quote/backslash YAML + dual-stack EOF + IPv6-only + VLESS-Enc guard)
+        run: |
+          python3 - << 'PY'
+          import base64, gzip, json, os, re, subprocess, yaml
+
+          special_name = 'VIP"Node\\1'
+          proxy_line = f'- {{name: {json.dumps(special_name, ensure_ascii=False)}, type: vless, server: "203.0.113.10", port: 443, uuid: "00000000-0000-0000-0000-000000000001", udp: true, tls: true}}'
+          for script in ("setup.sh", "pure.sh"):
+              src = open(script, encoding="utf-8").read()
+              fn_src = src.split("\nexport PYTHONUTF8=1", 1)[0]
+              cmd = fn_src + '\nR=""; GREEN=""; DIM=""; YELLOW=""; WHITE=""; emit_mihomo_base_yaml "ci-test.yaml" "$PROXY_LINE"'
+              out = subprocess.check_output(["bash", "-c", cmd], env={**os.environ, "PROXY_LINE": proxy_line}, text=True)
+              m = re.search(r"FromBase64String\('([^']+)'\)", out)
+              assert m, f"{script}: missing base64 gzip output:\n{out}"
+              raw_yaml = gzip.decompress(base64.b64decode(m.group(1))).decode("utf-8")
+              doc = yaml.safe_load(raw_yaml)
+              assert doc["proxies"][0]["name"] == special_name, (script, doc)
+              assert doc["proxy-groups"][0]["proxies"][0] == special_name, (script, doc)
+          print("emit_mihomo_base_yaml quote/backslash YAML regression OK")
+          PY
+
+          sudo install -m 755 /tmp/xray-ci/xray /usr/local/bin/xray
+          sudo install -d -m 755 /usr/local/share/xray
+          sudo install -m 644 /tmp/xray-ci/geoip.dat /tmp/xray-ci/geosite.dat /usr/local/share/xray/
+          sudo install -d -m 700 /usr/local/etc/xray
+          sudo python3 - << 'PY'
+          import json, os, re, subprocess, tempfile
+
+          pure_src = open("pure.sh", encoding="utf-8").read()
+          genpy = re.search(r"python3\s+-\s*<<\s*'GENPY'[^\n]*\n(.*?)\nGENPY\b", pure_src, re.S).group(1)
+
+          with tempfile.TemporaryDirectory() as td:
+              # 1. Pure IPv6 egress adaptation check
+              v6_cfg = os.path.join(td, "v6_config.json")
+              v6_env = os.environ.copy()
+              v6_env.update({
+                  "HAS_IPV4_EGRESS": "0",
+                  "XRAY_CFG": v6_cfg,
+                  "XRAY_BIN": "/usr/local/bin/xray",
+                  "SERVER_IP": "2001:db8::10",
+                  "XRAY_BUF": "32",
+                  "MODE": "1",
+                  "SUBMODE": "2",
+                  "LISTEN_PORT": "443",
+                  "REALITY_SNI": "www.python.org",
+                  "ENABLE_MLDSA65": "n",
+                  "ENABLE_ANTISTEAL": "n",
+                  "CF_DOMAIN": "cf.example.com",
+                  "ENABLE_RELAY": "n",
+                  "RES_PROTO": "ss",
+                  "RES_IP": "",
+                  "RES_PORT": "",
+                  "RES_USER": "",
+                  "RES_SS_PASS": "",
+                  "NODE_PREFIX": "V6Node",
+                  "CLIENT_COUNT": "1",
+                  "CLIENT_REMARKS": "alice",
+              })
+              subprocess.check_call(["python3", "-c", genpy], env=v6_env)
+              c6 = json.load(open(v6_cfg, encoding="utf-8"))
+              direct_ob = [o for o in c6["outbounds"] if o.get("tag") == "direct"][0]
+              assert direct_ob["streamSettings"]["sockopt"]["domainStrategy"] == "UseIP", direct_ob
+              subprocess.check_call(["/usr/local/bin/xray", "run", "-test", "-config", v6_cfg])
+
+              # 2. VLESS Encryption missing .client_meta.json guard
+              ve_cfg = "/usr/local/etc/xray/config.json"
+              meta_p = "/usr/local/etc/xray/.client_meta.json"
+              for p in (ve_cfg, meta_p):
+                  if os.path.exists(p):
+                      os.remove(p)
+              ve_env = v6_env.copy()
+              ve_env.update({
+                  "HAS_IPV4_EGRESS": "1",
+                  "XRAY_CFG": ve_cfg,
+                  "SERVER_IP": "203.0.113.10",
+                  "SUBMODE": "4",
+                  "LISTEN_PORT": "8443",
+                  "NODE_PREFIX": "VE",
+                  "CLIENT_REMARKS": 've"user\\1',
+              })
+              subprocess.check_call(["python3", "-c", genpy], env=ve_env)
+              # Also add a Vision REALITY inbound on 443 for Loon + dual-stack export test
+              vis_env = ve_env.copy()
+              vis_env.update({"SUBMODE": "2", "LISTEN_PORT": "443", "NODE_PREFIX": "VIS", "CLIENT_REMARKS": "bob"})
+              subprocess.check_call(["python3", "-c", genpy], env=vis_env)
+
+              # Remove meta_p: VLESS-Enc reuse must abort cleanly, and Mode 4 export must warn without faking encryption=none
+              os.remove(meta_p)
+              res_reuse = subprocess.run(["python3", "-c", genpy], env=ve_env, capture_output=True, text=True)
+              assert res_reuse.returncode != 0, "VLESS-Enc reuse without vless_enc must fail"
+          PY
+
+          # 3. Dual-stack non-interactive </dev/null read-only export test
+          EXP_PURE="$(sudo SERVER_IP=203.0.113.10 SERVER_IPV6=2001:db8::10 bash pure.sh 4 </dev/null)"
+          printf '%s\n' "$EXP_PURE" | grep -Fq "缺失.client_meta.json客户端加密公钥"
+          printf '%s\n' "$EXP_PURE" | grep -Fq "[Loon]"
+          EXP_SETUP="$(sudo SERVER_IP=203.0.113.10 SERVER_IPV6=2001:db8::10 bash setup.sh 6 </dev/null)"
+          printf '%s\n' "$EXP_SETUP" | grep -Fq "节点分享链接一键导出"
+          echo "Dual-stack non-interactive EOF export + IPv6-only + VLESS-Enc guard OK"
 
       - name: End-to-end & property regression tests (GENPY + port-reuse + special remarks)
         run: |
@@ -98,6 +231,7 @@ jobs:
                   os.remove(meta_p)
               base_env = os.environ.copy()
               base_env.update({
+                  "HAS_IPV4_EGRESS": "1",
                   "XRAY_CFG": cfg_p,
                   "XRAY_BIN": "/tmp/xray-ci/xray",
                   "SERVER_IP": "203.0.113.10",
@@ -105,26 +239,27 @@ jobs:
                   "MODE": "1",
                   "SUBMODE": "2",
                   "LISTEN_PORT": "443",
-                  "REALITY_SNI": "www.gentoo.org",
+                  "REALITY_SNI": "www.python.org",
                   "ENABLE_MLDSA65": "n",
                   "ENABLE_ANTISTEAL": "n",
                   "CF_DOMAIN": "",
                   "ENABLE_RELAY": "y",
                   "RES_PROTO": "socks",
-                  "RES_IP": "198.51.100.5",
+                  "RES_IP": "[198.51.100.5]",
                   "RES_PORT": "1080",
                   "RES_USER": "",
                   "RES_SS_PASS": "",
                   "NODE_PREFIX": "VIP|Node",
                   "CLIENT_COUNT": "1",
-                  "CLIENT_REMARKS": 'cust"1',
+                  "CLIENT_REMARKS": 'cust"1\\x',
               })
               out1 = subprocess.check_output(["python3", "-c", genpy], env=base_env, text=True)
-              assert "SHARE_LINK_ITEM=VIP|Node-cust\"1\tvless://" in out1, out1
-              assert "CLASH_YAML_ITEM=" in out1 and '\\"1' in out1, out1
+              assert 'SHARE_LINK_ITEM=VIP|Node-cust"1\\x\tvless://' in out1, out1
+              assert "CLASH_YAML_ITEM=" in out1 and '\\"1\\\\x' in out1, out1
 
               # Inject a user custom routing rule + 6 older backups before re-running
               cfg_pre = json.load(open(cfg_p, encoding="utf-8"))
+              assert any(o.get("settings", {}).get("address") == "198.51.100.5" for o in cfg_pre["outbounds"]), cfg_pre["outbounds"]
               custom_rule = {"type": "field", "domain": ["domain:custom-keep.example"], "outboundTag": "direct"}
               cfg_pre["routing"]["rules"].append(custom_rule)
               open(cfg_p, "w", encoding="utf-8").write(json.dumps(cfg_pre, indent=2))
@@ -137,6 +272,7 @@ jobs:
               env2.update({"ENABLE_RELAY": "n", "CLIENT_REMARKS": "direct_bob"})
               out2 = subprocess.check_output(["python3", "-c", genpy], env=env2, text=True)
               assert "REUSED_EXISTING=1" in out2, out2
+              assert "BACKUP_PATH=" in out2, out2
               assert "pbk=&" not in out2 and "pbk=" in out2, out2
               cfg = json.load(open(cfg_p, encoding="utf-8"))
               rules = cfg["routing"]["rules"]
