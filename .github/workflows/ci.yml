@@ -137,6 +137,8 @@ jobs:
           PY
 
           sudo install -m 755 /tmp/xray-ci/xray /usr/local/bin/xray
+          sudo install -d -m 755 /usr/local/share/xray
+          sudo install -m 644 /tmp/xray-ci/geoip.dat /tmp/xray-ci/geosite.dat /usr/local/share/xray/
           sudo install -d -m 700 /usr/local/etc/xray
           sudo python3 - << 'PY'
           import json, os, re, subprocess, tempfile
