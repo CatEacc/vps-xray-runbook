@@ -60,7 +60,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 > **Debian 12 实机运行 `setup.sh` 交互过程**：
 >
-> ![实机运行 setup.sh 交互选择截图](docs/images/real_shot1_interactive.png)
+> ![实机运行 setup.sh 交互选择截图](images/real_shot1_interactive.png)
 
 等待约 30 秒 ~ 1 分钟，脚本会自动装好底层 BBR 内核调优、Xray 与 3x-ui 面板。
 
@@ -71,11 +71,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 1. 在 Cloudflare 添加一条指向本机 IP 的 **灰云（仅 DNS，务必关掉小黄云）** `A` 记录：
 
-![Cloudflare 添加灰云 A 记录](docs/images/guide_self_steal_dns.png)
+![Cloudflare 添加灰云 A 记录](images/guide_self_steal_dns.png)
 
 2. 跑脚本到 SNI 菜单时选 **`[5] 偷自己域名（Caddy 自动建站）`** 并输入域名。脚本会自动装 Caddy、签发 Let's Encrypt TLS 1.3 证书、把回落指向 `127.0.0.1:8443` 并封锁外网直连 `8443`；部署完浏览器直接打开 `https://你的域名` 看到正常网页与 HTTPS 小锁即验收通过：
 
-![REALITY 菜单选择偷自己域名](docs/images/guide_self_steal_menu.png)
+![REALITY 菜单选择偷自己域名](images/guide_self_steal_menu.png)
 
 </details>
 
@@ -87,9 +87,9 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 > **部署完成界面 & 终端二维码示例**：
 >
-> ![实机部署完成与 3x-ui SSH 隧道指引截图](docs/images/real_shot2_complete.png)
+> ![实机部署完成与 3x-ui SSH 隧道指引截图](images/real_shot2_complete.png)
 >
-> ![实机终端打印可直接扫码的二维码截图](docs/images/real_shot3_qr.png)
+> ![实机终端打印可直接扫码的二维码截图](images/real_shot3_qr.png)
 
 > **先做一件事**：把屏幕打印出来的 **3x-ui 面板初始账号、随机密码与 SSH 隧道命令** 截图或记到备忘录（为保安全，脚本绝不把明文密码存进硬盘；面板打开方式见下方第 3 步）。
 
@@ -103,13 +103,13 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
     2. 导入：复制终端里的 `vless://...` 链接 -> 点一下 v2rayN 窗口按 **`Ctrl + V`** -> 选中导入的节点按**回车**设为当前活动服务器。
     3. 开启上网：**最下面一栏把「系统代理」改为「自动配置系统代理」**（如果部分桌面软件/命令行也要走代理，可开启底部 **「启用 Tun」**）。
 
-    ![v2rayN 官方下载版本红框指引](docs/images/guide_dl_v2rayn.png)
+    ![v2rayN 官方下载版本红框指引](images/guide_dl_v2rayn.png)
 
   - **Android 安卓（推荐 v2rayNG）**：
     1. 下载：[v2rayNG 官方 Releases](https://github.com/2dust/v2rayNG/releases) -> 展开 **Assets**，绝大多数安卓手机选 **`v2rayNG_x.x.x_arm64-v8a.apk`**（老机型装不上再选 `universal.apk`）。
     2. 导入并开启：复制链接 -> 点右上角 **`+`** -> 选「从剪贴板导入」（或直接扫码）-> 点一下新节点选中 -> **点右下角「V」按钮启动**。
 
-    ![v2rayNG 官方下载版本红框指引](docs/images/guide_dl_v2rayng.png)
+    ![v2rayNG 官方下载版本红框指引](images/guide_dl_v2rayng.png)
   - **iPhone / iPad（推荐 Shadowrocket 小火箭）**：
     1. 下载：App Store 登录**美区 / 外区 Apple ID** 购买正版 **Shadowrocket**（**务必更新到 App Store 最新版本**，老版本不兼容 Xray 新版后量子握手）。
     2. 导入并开启：点左上角扫码（或复制链接后打开小火箭自动提示添加）-> 选中节点 -> **打开顶部连接开关** -> 确认「全局路由」为 **「配置」**。
@@ -150,37 +150,37 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 打开 `https://127.0.0.1:端口/随机路径/` 后，如果默认显示英文，先点右上角语言图标切到 **简体中文**，再填脚本输出的 `Username` 和 `Password` 登录：
 
-![3x-ui 登录页实拍指引](docs/images/xui_01_login.png)
+![3x-ui 登录页实拍指引](images/xui_01_login.png)
 
 #### 3.2 系统状态首页（一眼看内核是否正常）
 
 登录后先看左上角 **`Xray · 运行中`** 是否为绿灯；日常最常用的是左侧菜单第 2 个 **「入站列表」** 和第 3 个 **「客户端」**：
 
-![3x-ui 系统状态首页实拍指引](docs/images/xui_02_dashboard.png)
+![3x-ui 系统状态首页实拍指引](images/xui_02_dashboard.png)
 
 #### 3.3 查看入站列表（不要随便复制整条入站）
 
 点左侧 **「入站列表」**，就能看到脚本帮你建好的 `443` 端口 REALITY 节点；需要修改端口或换伪装域名（SNI）时，点这一行的 **铅笔编辑图标**：
 
-![3x-ui 入站列表实拍指引](docs/images/xui_03_inbounds.png)
+![3x-ui 入站列表实拍指引](images/xui_03_inbounds.png)
 
 #### 3.4 查看节点二维码 / 一键复制链接
 
 在 3x-ui v3.11+ 中，点左侧 **「客户端」** -> 点对应用户操作栏里的 **二维码图标**，就会弹出节点链接与扫码窗口（电脑点复制按钮，手机直接扫码；下图中二维码为演示假码）：
 
-![3x-ui 客户端二维码与复制链接实拍指引](docs/images/xui_04_qrcode.png)
+![3x-ui 客户端二维码与复制链接实拍指引](images/xui_04_qrcode.png)
 
 #### 3.5 自己更换 REALITY 伪装域名（SNI）
 
 如果以后需要换 SNI：在「入站列表」点铅笔编辑 -> 顶部切到 **「安全」** 标签 -> 把 **「目标」** 改成 `新域名:443`、**「SNI」** 同步改成同一个域名 -> 拉到底部点保存，最后在手机/电脑客户端里把 `sni` 同步改掉即可：
 
-![3x-ui 编辑入站修改 REALITY SNI 实拍指引](docs/images/xui_05_edit_sni.png)
+![3x-ui 编辑入站修改 REALITY SNI 实拍指引](images/xui_05_edit_sni.png)
 
 #### 3.6 同端口给朋友新增子账号（支持限流量 / 限设备数 / 到期时间）
 
 点左侧 **「客户端」** -> 点左上角蓝色 **`+`** 号 -> 填好 **邮箱（客户标识）**、**流量上限（GB，0 表示不限）**、**IP 限制（同时在线设备数）** 和 **过期时间** -> 点右下角 **「创建」** 即可（千万不要复制整个入站去改端口）：
 
-![3x-ui 添加客户端限流限设备实拍指引](docs/images/xui_06_add_client.png)
+![3x-ui 添加客户端限流限设备实拍指引](images/xui_06_add_client.png)
 
 ### 面板里最常用的 3 个操作（避坑必看）
 
@@ -202,13 +202,13 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 进 Cloudflare 后台 -> 选中你的域名 -> 左侧点 **DNS** -> 添加 `A` 记录，名称填 `cf`，IPv4 填你的 VPS IP，**代理状态必须点亮小黄云（Proxied / 已代理）**，点保存：
 
-![Cloudflare 添加小黄云 A 记录](docs/images/guide_cf_dns.png)
+![Cloudflare 添加小黄云 A 记录](images/guide_cf_dns.png)
 
 ### 4.2 SSL/TLS 加密模式选「完整（Full）」
 
 左侧点 **SSL/TLS -> 概述**，把加密模式选为 **`完整`（Full）** 并拉到底部点保存（千万不要选 `灵活` 会死循环，也不要选 `完整（严格）` 自签证书必报 `526`）：
 
-![Cloudflare SSL/TLS 选择完整模式](docs/images/guide_cf_ssl_full.png)
+![Cloudflare SSL/TLS 选择完整模式](images/guide_cf_ssl_full.png)
 
 ### 4.3 VPS 跑脚本选模式 `[2]`（一次吐出 3 条跨段优选链接）
 
@@ -216,11 +216,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CatEacc/vps-xray-runbook/mai
 
 优选入口已按 **4 个独立 CF 企业 IP 段**错开（`104.18.*` `www.visa.com.hk` / `172.64.*` `www.udacity.com` / `162.159.*` `time.is` / `104.16.*` `www.shopify.com`，也可手动填 `CloudflareST` 自测 IP）。直接回车默认选 `[1]`：
 
-![Cloudflare 4 个独立 IP 段优选菜单](docs/images/guide_cf_opt_menu.png)
+![Cloudflare 4 个独立 IP 段优选菜单](images/guide_cf_opt_menu.png)
 
 跑完不仅会打印**主选优选二维码**，还会自动附带 **2 条跨 IP 段备用链接**；全部导入客户端后在本地一键测真连接延迟，哪个段在你家宽带快就切哪个：
 
-![部署完成自动输出主选与 2 条跨段备用链接](docs/images/guide_cf_opt_3links.png)
+![部署完成自动输出主选与 2 条跨段备用链接](images/guide_cf_opt_3links.png)
 
 > **Cloudflare 两条铁律**：
 > 1. CF 免费版小黄云（HTTPS）只支持固定 6 个端口：**`443`、`2053`、`2083`、`2087`、`2096`、`8443`**，切勿改成其他端口。

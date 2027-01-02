@@ -301,8 +301,8 @@ setup_reality_self_steal_caddy() {
             export DEBIAN_FRONTEND=noninteractive
             apt-get -o DPkg::Lock::Timeout=60 update -qq >/dev/null 2>&1 || true
             apt-get -o DPkg::Lock::Timeout=60 install -y -qq debian-keyring debian-archive-keyring apt-transport-https curl gnupg >/dev/null 2>&1 || true
-            curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-            curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
+            curl -1sLf --connect-timeout 10 --max-time 30 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+            curl -1sLf --connect-timeout 10 --max-time 30 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
             apt-get -o DPkg::Lock::Timeout=60 update -qq >/dev/null 2>&1 || true
             apt-get -o DPkg::Lock::Timeout=60 install -y -qq caddy >/dev/null
         elif command -v apk >/dev/null 2>&1; then
