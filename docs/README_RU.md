@@ -1,8 +1,6 @@
 <div align="center">
 
-<a href="BEGINNER_GUIDE.md"><img src="cta_guide.svg" alt="vps-xray-runbook Banner" width="100%" /></a>
-
-<br />
+<h1>vps-xray-runbook</h1>
 
 [![Release](https://img.shields.io/github/v/release/CatEacc/vps-xray-runbook?style=flat-square&color=10b981&label=Release)](https://github.com/CatEacc/vps-xray-runbook/releases)
 [![Stars](https://img.shields.io/github/stars/CatEacc/vps-xray-runbook?style=flat-square&color=06b6d4&label=Stars)](https://github.com/CatEacc/vps-xray-runbook/stargazers)

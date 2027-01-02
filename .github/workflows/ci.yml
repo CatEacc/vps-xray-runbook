@@ -42,7 +42,7 @@ jobs:
       - name: Verify cross-script consistency (SNI pool, TCP 25, curl timeouts)
         run: |
           python3 - << 'PY'
-          import re
+          import glob, re
           s_setup = open("setup.sh", encoding="utf-8").read()
           s_pure = open("pure.sh", encoding="utf-8").read()
           for name, src in (("setup.sh", s_setup), ("pure.sh", s_pure)):
@@ -50,12 +50,14 @@ jobs:
               assert "www.gentoo.org" in src and "addons.mozilla.org" in src, f"{name}: missing core SNI fallback pool"
               assert "mktemp -d" in src, f"{name}: missing mktemp -d isolated tmpdir"
               assert "SHA2-256=" in src, f"{name}: missing Xray-core .dgst SHA256 verification"
+          for name in ["setup.sh", "pure.sh"] + sorted(glob.glob("scripts/*.sh")):
+              src = open(name, encoding="utf-8").read()
               for idx, line in enumerate(src.splitlines(), 1):
                   st = line.strip()
-                  if st.startswith("#") or st.startswith("echo "):
+                  if st.startswith("#") or st.startswith("echo ") or st.startswith("printf "):
                       continue
-                  if re.search(r"\bcurl\s+-fsSL\s+-o\b", st) and "--max-time" not in st:
-                      raise AssertionError(f"{name}:L{idx} bare curl download without --max-time: {st}")
+                  if re.search(r"\bcurl\b[^\n]*(\s-o\s|\s-1sLf\b)", st) and "--max-time" not in st and not re.search(r"-[A-Za-z]*m\s+\d+", st):
+                      raise AssertionError(f"{name}:L{idx} bare curl download without timeout: {st}")
           print("Cross-script consistency & security guardrails OK")
           PY
 
