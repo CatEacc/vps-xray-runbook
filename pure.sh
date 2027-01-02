@@ -16,14 +16,16 @@ emit_mihomo_base_yaml() {
     local py_out _saved _b64 _status_tag
     py_out=$(printf '%s\n' "${lines[@]}" | python3 -c '
 import sys, os, re, gzip, base64, pathlib
+os.umask(0o077)
 fname = sys.argv[1]
 lines = [l.strip() for l in sys.stdin if l.strip()]
 names = []
+pat = re.compile("name:\\s*(\"(?:\\\\.|[^\"\\\\])*\")")
 for l in lines:
-    m = re.search(r"name:\s*\"([^\"]+)\"", l)
+    m = pat.search(l)
     if m: names.append(m.group(1))
 proxies_block = "\n".join("  " + l for l in lines)
-names_block = "\n".join(f"      - \"{n}\"" for n in names)
+names_block = "\n".join(f"      - {n}" for n in names)
 yaml_txt = f"""mixed-port: 7890
 allow-lan: false
 mode: rule
@@ -69,11 +71,20 @@ print(f"{saved}\t{b64}")
 export PYTHONUTF8=1
 export PYTHONIOENCODING=utf-8
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
-SCRIPT_TMPDIR=$(mktemp -d /tmp/xray-pure.XXXXXX)
-PURE_RESULT_FILE="${SCRIPT_TMPDIR}/pure_result.txt"
-trap 'rm -rf "${SCRIPT_TMPDIR:-}"' EXIT
+_EARLY_MODE="${1:-${MODE:-}}"
+_IS_RO_SNI=0
+if [ "$_EARLY_MODE" = "sni" ] || [ "$_EARLY_MODE" = "6" ]; then
+    _IS_RO_SNI=1
+fi
+SCRIPT_TMPDIR=""
+PURE_RESULT_FILE=""
+if [ "$_IS_RO_SNI" != "1" ]; then
+    SCRIPT_TMPDIR=$(mktemp -d /tmp/xray-pure.XXXXXX)
+    PURE_RESULT_FILE="${SCRIPT_TMPDIR}/pure_result.txt"
+fi
+trap '[ -n "${SCRIPT_TMPDIR:-}" ] && rm -rf "$SCRIPT_TMPDIR"' EXIT
 
-if [ "$(id -u)" -ne 0 ]; then
+if [ "$_IS_RO_SNI" != "1" ] && [ "$(id -u)" -ne 0 ]; then
     echo "[错误] 请使用 root 权限运行本脚本 (sudo bash pure.sh)"
     exit 1
 fi
@@ -103,12 +114,18 @@ MEM_SHOW=$(LC_ALL=C free -m 2>/dev/null | awk '/^Mem:/ {print $2}')
 MEM_SHOW="${MEM_SHOW:-0}"
 BBR_STAT=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo "unknown")
 MPTCP_STAT=$(sysctl -n net.mptcp.enabled 2>/dev/null || echo "n/a")
-SERVER_IP=$(curl -4fsSm 4 https://api.ipify.org 2>/dev/null || curl -4fsSm 4 https://ifconfig.me/ip 2>/dev/null || curl -6fsSm 4 https://api64.ipify.org 2>/dev/null || echo "YOUR_SERVER_IP")
+if [ "$_IS_RO_SNI" = "1" ]; then
+    SERVER_IP="${SERVER_IP:-YOUR_SERVER_IP}"
+    SCRIPT_VER="v1.5.2"
+else
+    if [ -z "${SERVER_IP:-}" ]; then
+        SERVER_IP=$(curl -4fsSm 4 https://api.ipify.org 2>/dev/null || curl -4fsSm 4 https://ifconfig.me/ip 2>/dev/null || curl -6fsSm 4 https://api64.ipify.org 2>/dev/null || echo "YOUR_SERVER_IP")
+    fi
+    SCRIPT_VER=$(curl -fsSm 2 https://api.github.com/repos/CatEacc/vps-xray-runbook/releases/latest 2>/dev/null | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n 1 | cut -d'"' -f4 || true)
+    SCRIPT_VER="${SCRIPT_VER:-v1.5.2}"
+fi
 SERVER_IP=$(printf "%s" "$SERVER_IP" | tr -d '[:space:]')
 [[ "$SERVER_IP" =~ ^[0-9a-fA-F.:]+$ ]] || SERVER_IP="YOUR_SERVER_IP"
-
-SCRIPT_VER=$(curl -fsSm 2 https://api.github.com/repos/CatEacc/vps-xray-runbook/releases/latest 2>/dev/null | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n 1 | cut -d'"' -f4 || true)
-SCRIPT_VER="${SCRIPT_VER:-v1.5.2}"
 
 print_cateacc_logo() {
     awk -v stops="0,245,212;0,187,249;155,93,229;241,91,181;255,94,91;255,159,28" -v esc="$ESC" -v rs="$R" -v bd="$B" '
@@ -232,8 +249,66 @@ get_ssh_ports() {
     printf "%s\n" "$ports" | sort -u
 }
 
+validate_client_count() {
+    local n="${1:-1}"
+    if [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ] && [ "$n" -le 50 ]; then
+        echo "$n"
+    else
+        echo "1"
+    fi
+}
+
 clean_domain() {
-    printf "%s" "$1" | sed -E 's#^https?://##; s#/.*$##; s#:[0-9]+$##' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]'
+    printf "%s" "$1" | tr -d '\r\n"' | tr -d "'" | sed -E 's#^https?://##; s#/.*$##; s#:[0-9]+$##' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]'
+}
+
+strip_brackets() {
+    local v
+    v=$(printf "%s" "${1:-}" | tr -d '[:space:]')
+    v="${v#[}"
+    v="${v%]}"
+    printf "%s" "$v"
+}
+
+has_ipv4_egress() {
+    if [ "${HAS_IPV4_EGRESS:-}" = "0" ]; then return 1; fi
+    if [ "${HAS_IPV4_EGRESS:-}" = "1" ]; then return 0; fi
+    if [[ "${SERVER_IP:-}" == *:* ]]; then
+        if command -v ip >/dev/null 2>&1 && ip -4 route show default 2>/dev/null | grep -q .; then
+            return 0
+        fi
+        return 1
+    fi
+    if command -v ip >/dev/null 2>&1; then
+        ip -4 route show default 2>/dev/null | grep -q . && return 0
+        ip -6 route show default 2>/dev/null | grep -q . && return 1
+    fi
+    return 0
+}
+
+domain_resolves_to_ip() {
+    local dom="$1" target_ip="$2"
+    if command -v python3 >/dev/null 2>&1; then
+        DOM_CHK="$dom" IP_CHK="$target_ip" python3 -c '
+import os, socket, ipaddress, sys
+dom = os.environ["DOM_CHK"]
+try:
+    want = ipaddress.ip_address(os.environ["IP_CHK"].strip("[]"))
+    infos = socket.getaddrinfo(dom, None)
+except Exception:
+    sys.exit(1)
+for info in infos:
+    raw = info[4][0].split("%", 1)[0]
+    try:
+        if ipaddress.ip_address(raw) == want:
+            sys.exit(0)
+    except ValueError:
+        pass
+sys.exit(1)
+' 2>/dev/null
+        return $?
+    fi
+    { getent ahostsv4 "$dom" 2>/dev/null; getent ahostsv6 "$dom" 2>/dev/null; getent hosts "$dom" 2>/dev/null; } | awk '{print $1}' | grep -Fxq "$target_ip"
 }
 
 safe_sed_i() {
@@ -290,13 +365,17 @@ REALITY_SNI="${REALITY_SNI:-addons.mozilla.org}"
 REALITY_SELF_STEAL="0"
 ENABLE_MLDSA65="${ENABLE_MLDSA65:-n}"
 
+has_caddy_service_unit() {
+    [ -f /lib/systemd/system/caddy.service ] || [ -f /usr/lib/systemd/system/caddy.service ] || [ -f /etc/systemd/system/caddy.service ] || [ -x /etc/init.d/caddy ]
+}
+
 setup_reality_self_steal_caddy() {
     local domain="$1"
     local backend_port=8443
     local site_dir="/var/www/reality-site"
     local caddyfile="/etc/caddy/Caddyfile"
     printf "\n  ${CYAN}-> 正在部署 REALITY 偷自己本机伪装站 (Caddy -> 127.0.0.1:%s)...${R}\n" "$backend_port"
-    if ! command -v caddy >/dev/null 2>&1; then
+    if ! command -v caddy >/dev/null 2>&1 || ! has_caddy_service_unit; then
         if command -v apt-get >/dev/null 2>&1; then
             export DEBIAN_FRONTEND=noninteractive
             apt-get -o DPkg::Lock::Timeout=60 update -qq >/dev/null 2>&1 || true
@@ -801,7 +880,7 @@ prompt_relay_ss() {
             read -rp "请选择住宅代理协议 [1-2] (回车默认 1 SOCKS5): " _pt
             [ "${_pt:-1}" = "2" ] && RES_PROTO="http" || RES_PROTO="socks"
             read -rp "请输入住宅代理 IP 或域名: " RES_IP
-            RES_IP=$(printf "%s" "$RES_IP" | tr -d '[:space:]')
+            RES_IP=$(strip_brackets "$RES_IP")
             read -rp "请输入住宅代理端口: " RES_PORT
             RES_PORT=$(validate_port "${RES_PORT:-1080}" 1080)
             read -rp "请输入住宅代理用户名（无认证直接回车）: " RES_USER
@@ -853,9 +932,10 @@ SSPY
             else
                 echo "  [提示] ss:// 链接解析失败，请改为分步输入："
                 read -rp "请输入后端家宽机 IP: " RES_IP
+                RES_IP=$(strip_brackets "$RES_IP")
             fi
         else
-            RES_IP=$(printf "%s" "$RES_INPUT" | tr -d '[:space:]')
+            RES_IP=$(strip_brackets "$RES_INPUT")
         fi
         read -rp "请输入后端家宽 SS-2022 端口: " RES_PORT
         RES_PORT=$(validate_port "${RES_PORT:-30001}" 30001)
@@ -876,13 +956,17 @@ case "$MODE" in
                 LISTEN_PORT=$(validate_port "${PORT:-443}" 443)
                 VLESS_ENC_AUTH="${VLESS_ENC_AUTH:-x25519}"
                 NODE_PREFIX="${PREFIX:-VLESS-Encryption}"
-                CLIENT_COUNT="${CLIENTS:-1}"
+                CLIENT_COUNT=$(validate_client_count "${CLIENTS:-1}")
                 CLIENT_REMARKS="${REMARKS:-}"
                 ENABLE_RELAY="n"
             else
                 LISTEN_PORT=$(validate_port "${PORT:-443}" 443)
                 if [ -n "${SNI:-}" ]; then
                     REALITY_SNI=$(clean_domain "$SNI")
+                    if [[ ! "$REALITY_SNI" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+                        printf "  ${ORANGE}-> [提示] SNI 域名格式非法 (%s)，自动回退 addons.mozilla.org${R}\n" "$REALITY_SNI"
+                        REALITY_SNI="addons.mozilla.org"
+                    fi
                 elif run_sni_speedtest_table && [ "${#SNI_ARR[@]}" -gt 0 ]; then
                     REALITY_SNI="${SNI_ARR[0]}"
                 else
@@ -892,7 +976,7 @@ case "$MODE" in
                 ENABLE_ANTISTEAL="${ENABLE_ANTISTEAL:-n}"
                 NODE_PREFIX="${PREFIX:-VLESS-Vision-REALITY}"
                 [ "$SUBMODE" = "1" ] && NODE_PREFIX="${PREFIX:-VLESS-XHTTP-REALITY}"
-                CLIENT_COUNT="${CLIENTS:-1}"
+                CLIENT_COUNT=$(validate_client_count "${CLIENTS:-1}")
                 CLIENT_REMARKS="${REMARKS:-}"
                 ENABLE_RELAY="n"
             fi
@@ -934,7 +1018,7 @@ case "$MODE" in
             printf "\n  ${CYAN}─── 请选择 REALITY 目标域名 (SNI) ───${R}\n"
             printf "  ${GREEN}[1]${R} ${WHITE}按机房地区自动测速优选${R} ${ORANGE}★ 推荐：本土 5 站 + 全球兜底池 + 实时四重复检${R}\n"
             printf "  ${GREEN}[2]${R} ${WHITE}addons.mozilla.org${R}     ${DIM}（免测默认：Firefox 扩展商店 · 纯海外无国内 CDN）${R}\n"
-            printf "  ${GREEN}[3]${R} ${WHITE}www.gentoo.org${R}         ${DIM}（免测默认：Gentoo Linux 官网 · 非 CF 国内直连可达）${R}\n"
+            printf "  ${GREEN}[3]${R} ${WHITE}www.python.org${R}         ${DIM}（免测默认：Python 官网 · 非 CF 国内直连可达）${R}\n"
             printf "  ${GREEN}[4]${R} ${WHITE}手动输入自定义域名${R}\n"
             printf "  ${GREEN}[5]${R} ${WHITE}偷自己域名（Caddy 自动建站）${R} ${CYAN}★ 零 ASN 差异：需自有域名灰云解析本机 + 80 端口空闲${R}\n"
             read -rp "$(printf "  ${YELLOW}请选择 SNI 方式 [1-5] (回车默认 1): ${R}")" SNI_CHOICE
@@ -958,7 +1042,7 @@ case "$MODE" in
                     fi
                     ;;
                 2) REALITY_SNI="addons.mozilla.org" ;;
-                3) REALITY_SNI="www.gentoo.org" ;;
+                3) REALITY_SNI="www.python.org" ;;
                 4)
                     read -rp "请输入自定义 REALITY 域名: " SNI_CUSTOM
                     REALITY_SNI=$(clean_domain "${SNI_CUSTOM:-addons.mozilla.org}")
@@ -975,9 +1059,9 @@ case "$MODE" in
                         printf "  ${RED}[错误] 域名格式非法: %s${R}\n" "$REALITY_SNI"
                         exit 1
                     fi
-                    if ! getent ahostsv4 "$REALITY_SNI" 2>/dev/null | awk '{print $1}' | grep -qx "$SERVER_IP"; then
+                    if ! domain_resolves_to_ip "$REALITY_SNI" "$SERVER_IP"; then
                         printf "  ${ORANGE}-> [警告] %s 当前解析 IP 与本机 (%s) 不一致（请确认已关闭 CF 小黄云）！${R}\n" "$REALITY_SNI" "$SERVER_IP"
-                        read -rp "$(printf "  ${YELLOW}是否仍要继续？[y/N]: ${R}")" _FORCE_SELF
+                        read -rp "$(printf "  ${YELLOW}是否仍要继续？[y/N]: ${R}")" _FORCE_SELF || _FORCE_SELF="n"
                         [[ "${_FORCE_SELF:-n}" =~ ^[Yy]$ ]] || exit 1
                     fi
                     REALITY_SELF_STEAL="1"
@@ -997,6 +1081,21 @@ case "$MODE" in
         fi
         ;;
     2)
+        if [ "$AUTO_YES" = "1" ]; then
+            LISTEN_PORT=$(validate_port "${PORT:-2053}" 2053)
+            CF_DOMAIN=$(clean_domain "${CF_DOMAIN:-cf.example.com}")
+            if [[ ! "$CF_DOMAIN" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+                echo "[错误] Cloudflare 域名格式非法: ${CF_DOMAIN}" >&2
+                exit 1
+            fi
+            CF_OPT_HOST="${CF_OPT_HOST:-www.visa.com.hk}"
+            CF_ORIGIN_GUARD="${CF_ORIGIN_GUARD:-n}"
+            CF_ECH_XMUX="${CF_ECH_XMUX:-n}"
+            NODE_PREFIX="${PREFIX:-CF-VLESS-XHTTP-TLS}"
+            CLIENT_COUNT=$(validate_client_count "${CLIENTS:-1}")
+            CLIENT_REMARKS="${REMARKS:-}"
+            ENABLE_RELAY="${ENABLE_RELAY:-n}"
+        else
         read -rp "请输入 Cloudflare CDN 回源端口 (回车默认 2053，支持 443/2053/2083/2087/2096/8443): " LISTEN_PORT
         LISTEN_PORT=$(validate_port "${LISTEN_PORT:-2053}" 2053)
         case "$LISTEN_PORT" in
@@ -1049,6 +1148,7 @@ case "$MODE" in
         CF_ECH_XMUX="${CF_ECH_XMUX:-n}"
         prompt_multi_clients "CF-VLESS-XHTTP-TLS"
         prompt_relay_ss
+        fi
         ;;
     3)
         echo "  -> 将仅执行系统底层高并发内核调优 + 默认封禁出站 TCP 25（不安装 Xray）"
@@ -1059,25 +1159,30 @@ case "$MODE" in
         echo "=================================================================="
         echo "  本机纯原生 Xray-core 节点链接导出（纯只读）"
         echo "=================================================================="
-        SERVER_IPV6=$(curl -6fsSm 3 https://api6.ipify.org 2>/dev/null || curl -6fsSm 3 https://ipv6.icanhazip.com 2>/dev/null || true)
+        if [ -z "${SERVER_IPV6:-}" ]; then
+            SERVER_IPV6=$(curl -6fsSm 3 https://api6.ipify.org 2>/dev/null || curl -6fsSm 3 https://ipv6.icanhazip.com 2>/dev/null || true)
+        fi
         SERVER_IPV6=$(printf "%s" "$SERVER_IPV6" | tr -d '[:space:]')
         if [[ ! "$SERVER_IPV6" =~ ^[0-9a-fA-F:]+$ ]] || [[ "$SERVER_IPV6" != *:* ]]; then
             SERVER_IPV6=""
         fi
-        EXPORT_V6="n"
+        EXPORT_V6="${EXPORT_V6:-n}"
         if [ -n "$SERVER_IPV6" ] && [[ "$SERVER_IP" != *:* ]]; then
-            printf "  ${CYAN}检测到本机为 IPv4 + IPv6 双栈环境${R} (IPv4: ${SERVER_IP} | IPv6: ${SERVER_IPV6})\n"
-            printf "  ${YELLOW}[风险提示]${R} 多数机房 IPv6 段较脏且易绕路；使用 Claude / OpenAI 等 AI 时，\n"
-            printf "             若客户端未做好分流或未关本地 v6，极易暴露真实/机房 v6 触发风控封号。\n"
-            printf "             （本脚本服务端出站已锁死 IPv4，v6 仅建议作为 v4 被墙或校园网时的备用入口）\n"
-            printf "  ${GREEN}[1]${R} 仅导出 IPv4 节点（推荐默认 · 最稳防 AI 暴露）\n"
-            printf "  ${YELLOW}[2]${R} 双栈同端口导出（同时输出 IPv4 + IPv6 备用入口链接与 Clash YAML）\n"
-            read -rp "$(printf "  ${YELLOW}请选择导出方式 [1-2] (回车默认 1): ${R}")" _exp_v6_choice
-            [ "$_exp_v6_choice" = "2" ] && EXPORT_V6="y"
-            echo ""
+            if [ -t 0 ] && [ "${AUTO_YES:-0}" != "1" ]; then
+                printf "  ${CYAN}检测到本机为 IPv4 + IPv6 双栈环境${R} (IPv4: ${SERVER_IP} | IPv6: ${SERVER_IPV6})\n"
+                printf "  ${YELLOW}[风险提示]${R} 多数机房 IPv6 段较脏且易绕路；使用 Claude / OpenAI 等 AI 时，\n"
+                printf "             若客户端未做好分流或未关本地 v6，极易暴露真实/机房 v6 触发风控封号。\n"
+                printf "             （本脚本服务端出站已锁死 IPv4，v6 仅建议作为 v4 被墙或校园网时的备用入口）\n"
+                printf "  ${GREEN}[1]${R} 仅导出 IPv4 节点（推荐默认 · 最稳防 AI 暴露）\n"
+                printf "  ${YELLOW}[2]${R} 双栈同端口导出（同时输出 IPv4 + IPv6 备用入口链接与 Clash YAML）\n"
+                read -rp "$(printf "  ${YELLOW}请选择导出方式 [1-2] (回车默认 1): ${R}")" _exp_v6_choice || _exp_v6_choice="1"
+                [ "${_exp_v6_choice:-1}" = "2" ] && EXPORT_V6="y"
+                echo ""
+            fi
         fi
         NODE_HOST="${NODE_HOST:-}" SERVER_IP="$SERVER_IP" SERVER_IPV6="$SERVER_IPV6" EXPORT_V6="$EXPORT_V6" XRAY_CFG="$XRAY_CFG" XRAY_BIN="$XRAY_BIN" python3 - << 'EXPPY'
 import os, json, base64, urllib.parse, subprocess, shutil
+os.umask(0o077)
 
 def print_qr(url):
     if shutil.which("qrencode") and url:
@@ -1094,7 +1199,7 @@ xray_bin = os.environ.get("XRAY_BIN", "/usr/local/bin/xray")
 node_host = os.environ.get("NODE_HOST", "").strip()
 ip = node_host if node_host else os.environ["SERVER_IP"]
 server_ipv6 = os.environ.get("SERVER_IPV6", "").strip()
-export_v6 = (os.environ.get("EXPORT_V6", "n").lower() == "y" and bool(server_ipv6) and ":" not in ip)
+export_v6 = (os.environ.get("EXPORT_V6", "n").lower() in ("y", "1", "yes", "true") and bool(server_ipv6) and ":" not in ip)
 uri_ip = f"[{ip}]" if ":" in ip and not ip.startswith("[") else ip
 sub_links = []
 if not os.path.exists(cfg_path):
@@ -1118,8 +1223,17 @@ for inb in cfg.get("inbounds", []):
     if proto == "vless":
         url_net = "tcp" if net in ("raw", "tcp") else net
         dec_val = s.get("decryption", "none")
-        vless_enc = m_tag.get("vless_enc", "") if dec_val != "none" else ""
-        enc_param = urllib.parse.quote(vless_enc, safe=".") if vless_enc else "none"
+        missing_vless_enc = False
+        if dec_val != "none":
+            vless_enc = m_tag.get("vless_enc", "").strip()
+            if vless_enc:
+                enc_param = urllib.parse.quote(vless_enc, safe=".")
+            else:
+                enc_param = "<缺失.client_meta.json客户端加密公钥>"
+                missing_vless_enc = True
+        else:
+            vless_enc = ""
+            enc_param = "none"
         for cl in s.get("clients", []):
             uid = cl.get("id", "")
             flow = cl.get("flow", "")
@@ -1127,9 +1241,11 @@ for inb in cfg.get("inbounds", []):
             conn_host = uri_ip
             q = [f"type={url_net}", f"encryption={enc_param}", f"security={sec}"]
             clash_line = ""
-            safe_nm = cl_label.replace('"', '\\"')
+            loon_line = ""
+            j_nm = json.dumps(cl_label, ensure_ascii=False)
+            j_nm_v6 = json.dumps(f"{cl_label}-v6备用入口", ensure_ascii=False)
             if sec == "none" and vless_enc and url_net == "tcp":
-                clash_line = f'- {{name: "{safe_nm}", type: vless, server: "{ip}", port: {port}, uuid: "{uid}", udp: true, tls: false, encryption: "{vless_enc}"}}'
+                clash_line = f'- {{name: {j_nm}, type: vless, server: "{ip}", port: {port}, uuid: "{uid}", udp: true, tls: false, encryption: {json.dumps(vless_enc, ensure_ascii=False)}}}'
             elif sec == "reality":
                 rs = st.get("realitySettings", {})
                 sni = (rs.get("serverNames") or [""])[0]
@@ -1160,15 +1276,16 @@ for inb in cfg.get("inbounds", []):
                 if pqv:
                     q.append(f"pqv={urllib.parse.quote(pqv, safe='')}")
                 if url_net == "tcp":
-                    safe_nm = cl_label.replace('"', '\\"')
                     fl_part = f", flow: {flow}" if flow else ""
-                    clash_line = f'- {{name: "{safe_nm}", type: vless, server: "{ip}", port: {port}, uuid: "{uid}", udp: true, tls: true{fl_part}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}'
+                    clash_line = f'- {{name: {j_nm}, type: vless, server: "{ip}", port: {port}, uuid: "{uid}", udp: true, tls: true{fl_part}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}'
+                    loon_nm = cl_label.replace("=", "-").replace(",", "-")
+                    fl_l = f", flow={flow}" if flow else ""
+                    loon_line = f'{loon_nm} = VLESS, {ip}, {port}, "{uid}", transport=tcp{fl_l}, public-key="{pbk}", short-id={sid}, over-tls=true, sni={sni}, tls-profile=chrome147, udp=true'
                 elif net == "xhttp":
-                    safe_nm = cl_label.replace('"', '\\"')
                     xh_c = st.get("xhttpSettings", {})
                     xh_p = json.dumps(xh_c.get("path", "/vless-xhttp"), ensure_ascii=False)
                     xh_m = json.dumps(xh_c.get("mode", "auto"), ensure_ascii=False)
-                    clash_line = f'- {{name: "{safe_nm}", type: vless, server: "{ip}", port: {port}, uuid: "{uid}", udp: true, tls: true, network: xhttp, xhttp-opts: {{path: {xh_p}, mode: {xh_m}}}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}'
+                    clash_line = f'- {{name: {j_nm}, type: vless, server: "{ip}", port: {port}, uuid: "{uid}", udp: true, tls: true, network: xhttp, xhttp-opts: {{path: {xh_p}, mode: {xh_m}}}, servername: "{sni}", reality-opts: {{public-key: "{pbk}", short-id: "{sid}", support-x25519mlkem768: true}}, client-fingerprint: chrome}}'
             elif sec == "tls":
                 host = st.get("tlsSettings", {}).get("serverName") or m_tag.get("host", "cf.example.com")
                 conn_host = host
@@ -1179,17 +1296,26 @@ for inb in cfg.get("inbounds", []):
             if flow:
                 q.append(f"flow={flow}")
             link = f"vless://{uid}@{conn_host}:{port}?{'&'.join(q)}#{urllib.parse.quote(cl_label)}"
-            sub_links.append(link)
+            if not missing_vless_enc:
+                sub_links.append(link)
             print(f"  [{cl_label}] {link}")
+            if missing_vless_enc:
+                print("    [警告] 缺失 /usr/local/etc/xray/.client_meta.json 中的客户端加密公钥 (vless_enc)，请将占位符替换为首次部署保存的密钥。")
             if clash_line:
                 print(f"    [Clash/Mihomo] {clash_line}")
-            print_qr(link)
+            if loon_line:
+                print(f"    [Loon] {loon_line}")
+            if not missing_vless_enc:
+                print_qr(link)
             if export_v6 and (sec == "reality" or (sec == "none" and vless_enc)):
                 link_v6 = link.replace(f"@{uri_ip}:{port}?", f"@[{server_ipv6}]:{port}?", 1) + "-v6%E5%A4%87%E7%94%A8%E5%85%A5%E5%8F%A3"
                 print(f"  [{cl_label}-v6备用入口] {link_v6}")
                 if clash_line:
-                    clash_v6 = clash_line.replace(f'name: "{safe_nm}"', f'name: "{safe_nm}-v6备用入口"', 1).replace(f'server: "{ip}"', f'server: "{server_ipv6}"', 1)
+                    clash_v6 = clash_line.replace(f"name: {j_nm}", f"name: {j_nm_v6}", 1).replace(f'server: "{ip}"', f'server: "{server_ipv6}"', 1)
                     print(f"    [Clash/Mihomo] {clash_v6}")
+                if loon_line:
+                    loon_v6 = loon_line.replace(f"{loon_nm} = VLESS, {ip},", f"{loon_nm}-v6备用入口 = VLESS, {server_ipv6},", 1)
+                    print(f"    [Loon] {loon_v6}")
             if sec == "tls" and net == "xhttp":
                 opt_link = link.replace(f"@{conn_host}:{port}?", f"@www.visa.com.hk:{port}?", 1) + "-CF%E4%BC%98%E9%80%89"
                 print(f"  [{cl_label}-CF优选] {opt_link}")
@@ -1201,7 +1327,7 @@ for inb in cfg.get("inbounds", []):
         link = f"ss://{cred}@{uri_ip}:{port}#{urllib.parse.quote(tag)}"
         sub_links.append(link)
         print(f"  [{tag}] {link}")
-        print(f'    [Clash/Mihomo] - {{name: "{tag}", type: ss, server: "{ip}", port: {port}, cipher: "{method}", password: "{pwd}", udp: true}}')
+        print(f'    [Clash/Mihomo] - {{name: {json.dumps(tag, ensure_ascii=False)}, type: ss, server: "{ip}", port: {port}, cipher: "{method}", password: {json.dumps(pwd, ensure_ascii=False)}, udp: true}}')
         print(f"    (家宽中转参数: IP={ip} | PORT={port} | PASS={pwd})")
         found += 1
 sub_path = "/root/cateacc_sub.txt"
@@ -1465,6 +1591,8 @@ EOF
     [ -n "$ADMIN_SSH_IP" ] && fail2ban-client set sshd unbanip "$ADMIN_SSH_IP" >/dev/null 2>&1 || true
 fi
 
+SMTP_GUARD_OK=0
+CONFUSED_TCP_GUARD_OK=0
 if command -v nft >/dev/null 2>&1; then
     mkdir -p /etc/nftables.d
     cat << 'EOF' > /etc/nftables.d/smtp-guard.nft
@@ -1477,16 +1605,11 @@ table inet smtp_guard {
     }
 }
 EOF
-    if ! nft -f /etc/nftables.d/smtp-guard.nft 2>/dev/null; then
-        echo "  [警告] nftables 加载 smtp-guard 失败，尝试回退 iptables 封禁出站 TCP 25..." >&2
-        if command -v iptables >/dev/null 2>&1; then
-            iptables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || iptables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
-            ip6tables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
-        fi
-    fi
     NFT_BIN="$(command -v nft)"
-    if [ "$IS_SYSTEMD" = "1" ]; then
-        cat << EOF > /etc/systemd/system/smtp-guard.service
+    if "$NFT_BIN" -f /etc/nftables.d/smtp-guard.nft 2>/dev/null; then
+        SMTP_GUARD_OK=1
+        if [ "$IS_SYSTEMD" = "1" ]; then
+            cat << EOF > /etc/systemd/system/smtp-guard.service
 [Unit]
 Description=Block Outbound TCP 25 (SMTP Anti-Spam)
 After=network-online.target
@@ -1501,17 +1624,108 @@ ExecStop=${NFT_BIN} delete table inet smtp_guard
 [Install]
 WantedBy=multi-user.target
 EOF
-        systemctl daemon-reload && systemctl enable --now smtp-guard.service >/dev/null 2>&1 || true
-    elif [ -d /etc/init.d ]; then
-        cat << EOF > /etc/init.d/smtp-guard
+            systemctl daemon-reload && systemctl enable --now smtp-guard.service >/dev/null 2>&1 || true
+        elif [ -d /etc/init.d ]; then
+            cat << EOF > /etc/init.d/smtp-guard
 #!/sbin/openrc-run
 description="Block Outbound TCP 25 (SMTP Anti-Spam)"
 depend() { need net; }
 start() { ${NFT_BIN} -f /etc/nftables.d/smtp-guard.nft; }
 stop() { ${NFT_BIN} delete table inet smtp_guard 2>/dev/null || true; }
 EOF
-        chmod +x /etc/init.d/smtp-guard
-        svc_enable_now smtp-guard
+            chmod +x /etc/init.d/smtp-guard
+            svc_enable_now smtp-guard
+        fi
+    else
+        echo "  [警告] nftables 加载 smtp-guard 失败，尝试回退 iptables 封禁出站 TCP 25..." >&2
+    fi
+
+    # CVE-2026-157840 (ConfusedTCP): 零重启独立 nftables 表拦截伪造 127.0.0.6 的外部 ICMPv4 报文
+    _ctcp_need=$(awk -v v="$(uname -r 2>/dev/null || echo 0.0)" 'BEGIN{split(v,a,"[^0-9]+"); maj=a[1]+0; min=a[2]+0; print (maj<7 || (maj==7 && min<4)) ? 1 : 0}')
+    if [ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 0)" = "1" ] || [ "${_ctcp_need:-1}" = "0" ]; then
+        CONFUSED_TCP_GUARD_OK=2
+    else
+        cat << 'EOF' > /etc/nftables.d/confused-tcp-guard.nft
+table ip confused_tcp_guard
+delete table ip confused_tcp_guard
+table ip confused_tcp_guard {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname != "lo" icmp type destination-unreachable @th,160,32 0x7f000006 counter drop
+    }
+}
+EOF
+        if "$NFT_BIN" -f /etc/nftables.d/confused-tcp-guard.nft 2>/dev/null; then
+            CONFUSED_TCP_GUARD_OK=1
+            if [ "$IS_SYSTEMD" = "1" ]; then
+                cat << EOF > /etc/systemd/system/confused-tcp-guard.service
+[Unit]
+Description=CVE-2026-157840 ConfusedTCP nftables Guard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=${NFT_BIN} -f /etc/nftables.d/confused-tcp-guard.nft
+ExecStop=${NFT_BIN} delete table ip confused_tcp_guard
+
+[Install]
+WantedBy=multi-user.target
+EOF
+                systemctl daemon-reload && systemctl enable --now confused-tcp-guard.service >/dev/null 2>&1 || true
+            else
+                mkdir -p /etc/local.d
+                cat << EOF > /etc/local.d/confused-tcp-guard.start
+#!/bin/sh
+${NFT_BIN} -f /etc/nftables.d/confused-tcp-guard.nft >/dev/null 2>&1 || true
+EOF
+                chmod +x /etc/local.d/confused-tcp-guard.start
+                command -v rc-update >/dev/null 2>&1 && rc-update add local default >/dev/null 2>&1 || true
+            fi
+        fi
+    fi
+fi
+if [ "$SMTP_GUARD_OK" = "0" ] && command -v iptables >/dev/null 2>&1; then
+    if (iptables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || iptables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null); then
+        SMTP_GUARD_OK=2
+    fi
+    ip6tables -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
+    if [ "$SMTP_GUARD_OK" = "2" ]; then
+        if command -v netfilter-persistent >/dev/null 2>&1 && netfilter-persistent save >/dev/null 2>&1; then
+            :
+        elif [ "$IS_SYSTEMD" = "1" ]; then
+            IPT_BIN=$(command -v iptables)
+            IP6T_BIN=$(command -v ip6tables || true)
+            cat << EOF > /etc/systemd/system/smtp-guard-iptables.service
+[Unit]
+Description=Block Outbound TCP 25 via iptables (SMTP Anti-Spam Fallback)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '${IPT_BIN} -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ${IPT_BIN} -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset; [ -n "${IP6T_BIN}" ] && (${IP6T_BIN} -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ${IP6T_BIN} -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true) || true'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+            systemctl daemon-reload && systemctl enable --now smtp-guard-iptables.service >/dev/null 2>&1 || true
+        else
+            IPT_BIN=$(command -v iptables)
+            IP6T_BIN=$(command -v ip6tables || true)
+            mkdir -p /etc/local.d
+            cat << EOF > /etc/local.d/smtp-guard.start
+#!/bin/sh
+${IPT_BIN} -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ${IPT_BIN} -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
+if [ -n "${IP6T_BIN}" ]; then
+    ${IP6T_BIN} -C OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || ${IP6T_BIN} -A OUTPUT -p tcp --dport 25 -j REJECT --reject-with tcp-reset 2>/dev/null || true
+fi
+EOF
+            chmod +x /etc/local.d/smtp-guard.start
+            command -v rc-update >/dev/null 2>&1 && rc-update add local default >/dev/null 2>&1 || true
+        fi
     fi
 fi
 
@@ -1614,13 +1828,11 @@ else
     RMEM_MAX=67108864; TCP_MAX=33554432; DEF_BUF=1048576; CONN_MAX=131072; XRAY_BUF=64
 fi
 
-OPT_PFX="-"
-[ "$IS_SYSTEMD" = "0" ] && OPT_PFX=""
 mkdir -p /etc/sysctl.d /etc/security/limits.d
-cat << EOF > /etc/sysctl.d/99-zzz-proxy-tuning.conf
+{
+    cat << EOF
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
-${OPT_PFX}net.mptcp.enabled = 0
 net.core.somaxconn = 32768
 net.core.netdev_max_backlog = 16384
 net.ipv4.tcp_max_syn_backlog = 16384
@@ -1646,13 +1858,22 @@ net.ipv4.tcp_wmem = 4096 65536 $TCP_MAX
 net.ipv4.tcp_fastopen = 3
 net.ipv4.tcp_notsent_lowat = 16384
 net.ipv4.tcp_adv_win_scale = 1
-${OPT_PFX}net.netfilter.nf_conntrack_max = $CONN_MAX
-${OPT_PFX}net.netfilter.nf_conntrack_udp_timeout = 30
-${OPT_PFX}net.netfilter.nf_conntrack_udp_timeout_stream = 60
 net.ipv4.ip_forward = 1
 fs.file-max = 2097152
 vm.swappiness = 10
 EOF
+    if [ "$IS_SYSTEMD" = "1" ]; then
+        printf '%s\n' "-net.mptcp.enabled = 0" \
+            "-net.netfilter.nf_conntrack_max = $CONN_MAX" \
+            "-net.netfilter.nf_conntrack_udp_timeout = 30" \
+            "-net.netfilter.nf_conntrack_udp_timeout_stream = 60"
+    else
+        [ -e /proc/sys/net/mptcp/enabled ] && echo "net.mptcp.enabled = 0"
+        [ -e /proc/sys/net/netfilter/nf_conntrack_max ] && echo "net.netfilter.nf_conntrack_max = $CONN_MAX"
+        [ -e /proc/sys/net/netfilter/nf_conntrack_udp_timeout ] && echo "net.netfilter.nf_conntrack_udp_timeout = 30"
+        [ -e /proc/sys/net/netfilter/nf_conntrack_udp_timeout_stream ] && echo "net.netfilter.nf_conntrack_udp_timeout_stream = 60"
+    fi
+} > /etc/sysctl.d/99-zzz-proxy-tuning.conf
 grep -vE '^\s*#|^\s*$' /etc/sysctl.d/99-zzz-proxy-tuning.conf | sed 's/^-//' | while IFS='=' read -r k v; do
     sysctl -w "$(echo "$k" | xargs)=$(echo "$v" | xargs)" >/dev/null 2>&1 || true
 done
@@ -1667,6 +1888,14 @@ EOF
 if [ "$MODE" = "3" ]; then
     echo "=================================================================="
     echo "  纯系统底层内核调优完成（未安装代理内核）！"
+    if [ "${SMTP_GUARD_OK:-0}" = "1" ]; then
+        echo "  出站 TCP 25: 已通过 nftables (smtp_guard) 默认封禁"
+    elif [ "${SMTP_GUARD_OK:-0}" = "2" ]; then
+        echo "  出站 TCP 25: 已通过 iptables 封禁并配置开机持久化"
+    fi
+    if [ "${CONFUSED_TCP_GUARD_OK:-0}" = "1" ]; then
+        echo "  ConfusedTCP: 已通过 nftables (confused_tcp_guard) 启用零重启防护 (CVE-2026-157840)"
+    fi
     echo "=================================================================="
     exit 0
 fi
@@ -1684,7 +1913,8 @@ case "$ARCH_INFO" in
 esac
 
 XRAY_DL_DIR="${SCRIPT_TMPDIR}/xray-dl"
-mkdir -p "$XRAY_DL_DIR" "$XRAY_SHARE" /usr/local/etc/xray
+mkdir -p "$XRAY_DL_DIR" "$XRAY_SHARE"
+install -d -m 700 /usr/local/etc/xray
 XRAY_ZIP_URL="https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip"
 curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 -o "${XRAY_DL_DIR}/xray.zip" "$XRAY_ZIP_URL"
 if ! curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 -o "${XRAY_DL_DIR}/xray.zip.dgst" "${XRAY_ZIP_URL}.dgst" 2>/dev/null; then
@@ -1771,9 +2001,12 @@ if [ "$MODE" = "2" ]; then
         NEED_CF="1"
     fi
     if [ "$NEED_CF" = "1" ]; then
-        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -days 3650 -nodes \
-          -keyout /usr/local/etc/xray/cf.key -out /usr/local/etc/xray/cf.crt \
-          -subj "/CN=${CF_DOMAIN}" -addext "subjectAltName=DNS:${CF_DOMAIN}" 2>/dev/null
+        (
+            umask 077
+            openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -days 3650 -nodes \
+              -keyout /usr/local/etc/xray/cf.key -out /usr/local/etc/xray/cf.crt \
+              -subj "/CN=${CF_DOMAIN}" -addext "subjectAltName=DNS:${CF_DOMAIN}" 2>/dev/null
+        )
     fi
     chmod 644 /usr/local/etc/xray/cf.crt && chmod 600 /usr/local/etc/xray/cf.key
 fi
@@ -1883,8 +2116,10 @@ elif [ "$MODE" = "1" ] && [ "$SUBMODE" = "3" ]; then
     [ "$IS_SYSTEMD" = "1" ] && systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
+HAS_V4_EGRESS="1"
+has_ipv4_egress || HAS_V4_EGRESS="0"
 install -m 600 /dev/null "$PURE_RESULT_FILE"
-MODE="$MODE" SUBMODE="$SUBMODE" LISTEN_PORT="$LISTEN_PORT" REALITY_SNI="$REALITY_SNI" REALITY_SELF_STEAL="$REALITY_SELF_STEAL" \
+HAS_IPV4_EGRESS="$HAS_V4_EGRESS" MODE="$MODE" SUBMODE="$SUBMODE" LISTEN_PORT="$LISTEN_PORT" REALITY_SNI="$REALITY_SNI" REALITY_SELF_STEAL="$REALITY_SELF_STEAL" \
 ENABLE_MLDSA65="$ENABLE_MLDSA65" ENABLE_ANTISTEAL="${ENABLE_ANTISTEAL:-n}" VLESS_ENC_AUTH="${VLESS_ENC_AUTH:-x25519}" CF_DOMAIN="$CF_DOMAIN" CF_ECH_XMUX="${CF_ECH_XMUX:-n}" ENABLE_RELAY="$ENABLE_RELAY" \
 RES_PROTO="${RES_PROTO:-ss}" RES_IP="$RES_IP" RES_PORT="$RES_PORT" RES_USER="${RES_USER:-}" RES_SS_PASS="$RES_SS_PASS" XRAY_BUF="$XRAY_BUF" \
 NODE_PREFIX="${NODE_PREFIX:-}" CLIENT_COUNT="${CLIENT_COUNT:-1}" CLIENT_REMARKS="${CLIENT_REMARKS:-}" \
@@ -1903,7 +2138,7 @@ cf_domain = os.environ["CF_DOMAIN"]
 cf_ech_xmux = os.environ.get("CF_ECH_XMUX", "n").strip().lower() == "y"
 relay_on = os.environ.get("ENABLE_RELAY", "n").lower() == "y"
 res_proto = (os.environ.get("RES_PROTO") or "ss").strip().lower()
-res_ip = os.environ["RES_IP"].strip()
+res_ip = os.environ["RES_IP"].strip().strip("[]")
 res_port = os.environ["RES_PORT"].strip()
 res_user = os.environ.get("RES_USER", "").strip()
 res_pass = os.environ["RES_SS_PASS"].strip()
@@ -1974,9 +2209,27 @@ if reused_inb is None:
 else:
     inbounds = list(cfg.get("inbounds", []))
 
+def detect_ipv6_only(srv_ip):
+    env_v = os.environ.get("HAS_IPV4_EGRESS", "").strip()
+    if env_v in ("0", "1"):
+        return env_v == "0"
+    if ":" in srv_ip:
+        return True
+    try:
+        r4 = subprocess.check_output(["ip", "-4", "route", "show", "default"], text=True, stderr=subprocess.DEVNULL).strip()
+        if r4:
+            return False
+        r6 = subprocess.check_output(["ip", "-6", "route", "show", "default"], text=True, stderr=subprocess.DEVNULL).strip()
+        if r6:
+            return True
+    except Exception:
+        pass
+    return False
+
+domain_strategy = "UseIP" if detect_ipv6_only(server_ip) else "UseIPv4"
 outbounds = [x for x in cfg.get("outbounds", []) if x.get("tag") not in ("direct", "blocked", "direct-loopback")]
 outbounds = [
-    {"tag": "direct", "protocol": "freedom", "settings": {}, "streamSettings": {"sockopt": {"domainStrategy": "UseIPv4"}}},
+    {"tag": "direct", "protocol": "freedom", "settings": {}, "streamSettings": {"sockopt": {"domainStrategy": domain_strategy}}},
     {"tag": "blocked", "protocol": "blackhole", "settings": {}},
 ] + outbounds
 
@@ -2038,7 +2291,7 @@ if mode == "1" and submode == "3":
     })
     cred = base64.urlsafe_b64encode(f"2022-blake3-aes-256-gcm:{ss_pass}".encode()).decode().rstrip("=")
     share_link = f"ss://{cred}@{uri_ip}:{port}#{urllib.parse.quote(tag)}"
-    clash_items.append((tag, f'- {{name: "{tag}", type: ss, server: "{server_ip}", port: {port}, cipher: "2022-blake3-aes-256-gcm", password: "{ss_pass}", udp: true}}'))
+    clash_items.append((tag, f'- {{name: {json.dumps(tag, ensure_ascii=False)}, type: ss, server: "{server_ip}", port: {port}, cipher: "2022-blake3-aes-256-gcm", password: {json.dumps(ss_pass, ensure_ascii=False)}, udp: true}}'))
     print("RESULT_TYPE=RESIDENTIAL_SS")
     print(f"SS_IP={server_ip}")
     print(f"SS_PORT={port}")
@@ -2047,10 +2300,12 @@ elif mode == "1" and submode == "4":
     pre = node_prefix or "VLESS-Encryption"
     if reused_inb is not None:
         tag = reused_inb["tag"]
+        enc_str = meta.get(tag, {}).get("vless_enc", "").strip()
+        if not enc_str:
+            raise SystemExit(f"[错误] 复用 VLESS Encryption 入站 {tag} 时缺失 .client_meta.json 中的客户端加密公钥 (vless_enc)，无法生成有效连接链接！请更换新端口部署或先清理该旧入站。")
         ex_ems = {c.get("email", "") for c in reused_inb.get("settings", {}).get("clients", [])}
         batch = make_batch_clients(pre, "", ex_ems)
         reused_inb["settings"].setdefault("clients", []).extend(batch)
-        enc_str = meta.get(tag, {}).get("vless_enc", "")
         print("REUSED_EXISTING=1")
     else:
         ve_out = subprocess.check_output([xray_bin, "vlessenc"], text=True)
@@ -2077,8 +2332,7 @@ elif mode == "1" and submode == "4":
     for c in batch:
         lnk = f"vless://{c['id']}@{uri_ip}:{port}?{'&'.join(q)}#{urllib.parse.quote(c['email'])}"
         share_items.append((c["email"], lnk))
-        safe_nm = c["email"].replace('"', '\\"')
-        clash_items.append((c["email"], f'- {{name: "{safe_nm}", type: vless, server: "{server_ip}", port: {port}, uuid: "{c["id"]}", udp: true, tls: false, encryption: "{enc_str}"}}'))
+        clash_items.append((c["email"], f'- {{name: {json.dumps(c["email"], ensure_ascii=False)}, type: vless, server: "{server_ip}", port: {port}, uuid: "{c["id"]}", udp: true, tls: false, encryption: {json.dumps(enc_str, ensure_ascii=False)}}}'))
     share_link = share_items[0][1] if len(share_items) == 1 else ""
     print("RESULT_TYPE=LINK")
 elif mode == "1":
@@ -2329,6 +2583,7 @@ else:
     bak_path = None
 os.replace(tmp_cfg, cfg_path)
 if bak_path:
+    print(f"BACKUP_PATH={bak_path}")
     baks = sorted(
         [p for p in glob.glob(f"{cfg_path}.bak.*") if re.search(r"\.bak\.[0-9]+(\.[0-9]+)?$", p) and p != bak_path],
         reverse=True,
@@ -2355,19 +2610,32 @@ if share_link:
 GENPY
 
 svc_enable_now xray
-svc_restart xray
-sleep 1
+svc_restart xray || true
+sleep 2
+if ! svc_is_active xray; then
+    echo "" >&2
+    echo "==================================================================" >&2
+    echo "  [错误] xray 服务重启后未能保持运行，正在输出日志并自动回滚旧配置..." >&2
+    if [ "$IS_SYSTEMD" = "1" ]; then
+        journalctl -u xray -n 25 --no-pager >&2 || true
+    else
+        rc-service xray status >&2 || true
+    fi
+    THIS_BAK=$(grep '^BACKUP_PATH=' "$PURE_RESULT_FILE" 2>/dev/null | head -n 1 | cut -d= -f2- || true)
+    if [ -n "$THIS_BAK" ] && [ -f "$THIS_BAK" ]; then
+        cp -f "$THIS_BAK" "$XRAY_CFG"
+        chmod 600 "$XRAY_CFG" 2>/dev/null || true
+        svc_restart xray 2>/dev/null || true
+        echo "  [恢复] 已自动还原旧配置 ${THIS_BAK} 并尝试拉起 xray 服务。" >&2
+    else
+        echo "  [提示] 本次为首次部署或无历史备份副本，跳过配置还原。" >&2
+    fi
+    echo "==================================================================" >&2
+    exit 1
+fi
 echo ""
 echo "=================================================================="
-if svc_is_active xray; then
-    echo "  [成功] 纯原生 Xray-core (${XRAY_VERSION}) 已通过 xray run -test 并正常运行！"
-else
-    if [ "$IS_SYSTEMD" = "1" ]; then
-        echo "  [警告] xray 服务未正常启动，请执行 journalctl -u xray -n 30 排查"
-    else
-        echo "  [警告] xray 服务未正常启动，请执行 rc-service xray status 排查"
-    fi
-fi
+echo "  [成功] 纯原生 Xray-core (${XRAY_VERSION}) 已通过 xray run -test 并正常运行！"
 echo "  配置文件路径: ${XRAY_CFG}（随时可直接手改 JSON）"
 if [ -f "$PURE_RESULT_FILE" ]; then
     SHARE_URL=$(grep "^SHARE_LINK=" "$PURE_RESULT_FILE" | cut -d'=' -f2- || true)

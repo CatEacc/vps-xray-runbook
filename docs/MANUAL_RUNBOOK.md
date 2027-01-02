@@ -694,7 +694,7 @@ systemctl restart x-ui
      # [仅当 lsmod | grep hv_balloon 非空导致内存缩水时执行]
      if lsmod | grep -q "^hv_balloon"; then
          cp -a /etc/default/grub /root/grub.default.bak
-         printf "blacklist hv_balloon\n" > /etc/modprobe.d/blacklist-hv_balloon.conf
+         printf "blacklist hv_balloon\ninstall hv_balloon /bin/true\n" > /etc/modprobe.d/blacklist-hv_balloon.conf
          grep -q "modprobe.blacklist=hv_balloon" /etc/default/grub || \
            sed -i 's/^GRUB_CMDLINE_LINUX="\(.*\)"/GRUB_CMDLINE_LINUX="\1 modprobe.blacklist=hv_balloon"/' /etc/default/grub
          update-initramfs -u && update-grub

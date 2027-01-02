@@ -69,7 +69,7 @@ npx skills add CatEacc/vps-xray-runbook
 | **Protocols** | VLESS REALITY Vision, VLESS XHTTP (TLS/CDN), Hysteria2 (`pinSHA256`) | VLESS REALITY Vision, VLESS Encryption (`ML-KEM-768`), VLESS XHTTP (REALITY / CF CDN), Shadowsocks 2022 |
 | **Multi-User & Relay** | 1-50 users on the same port; per-user SOCKS5/HTTP residential relay | 1-50 users on the same port; per-user residential relay without Hijacking direct users |
 | **SNI Selection** | 9-region non-Cloudflare audited pool + live TLS 1.3 / X25519 / H2 / RTT probe | Same 9-region non-Cloudflare audited pool + live probe |
-| **Client Export** | `vless://`, `hysteria2://`, QR codes, Clash/Mihomo YAML | `vless://`, `ss://`, QR codes, Clash/Mihomo YAML, Loon |
+| **Client Export** | `vless://`, `hysteria2://`, QR codes, Clash/Mihomo YAML, Loon | `vless://`, `ss://`, QR codes, Clash/Mihomo YAML, Loon |
 | **Panel Exposure** | Locked to `127.0.0.1` (SSH tunnel only) | No panel process at all |
 
 ---
@@ -77,7 +77,7 @@ npx skills add CatEacc/vps-xray-runbook
 ## Security Defaults
 
 1. **Dual-Layer Outbound TCP 25 (SMTP) Block**: Automatically blocks outbound port 25 via persistent `nftables` (`smtp-guard.service`) AND Xray routing rules to prevent spam-triggered VPS suspensions, while keeping encrypted mail ports (`465`, `587`, `993`) open.
-2. **No `allowInsecure` (Xray v26+ Ready)**: Self-signed Hysteria2 and TLS nodes automatically compute and embed SHA-256 certificate pinning (`pcs` / `pinSHA256`) instead of deprecated insecure flags.
+2. **Zero Unpinned Self-Signed TLS (Xray v26+ Ready)**: Xray VLESS connections never rely on `allowInsecure` (REALITY authenticates via X25519 `pbk` / optional `mldsa65` `pqv`, and Cloudflare CDN nodes terminate client TLS on Cloudflare's valid public edge certificate while using Cloudflare `Full` SSL backhaul to origin); self-signed Hysteria2 nodes compute and lock the exact certificate SHA-256 hash (`pinSHA256` / `fingerprint`).
 3. **Audited Non-Cloudflare SNI Pool**: Probes candidate domains directly from the target VPS to guarantee TLS 1.3, X25519, HTTP/2, non-Cloudflare hosting, and lowest RTT. Daily automated health checks are published in [SNI_STATUS.md](../SNI_STATUS.md).
 4. **Memory-Tiered Kernel Tuning**: Applies BBR + FQ congestion control and scales TCP socket buffers by physical RAM (preventing OOM on 512MB/1GB VPS and safely handling LXC/Docker read-only sysctls).
 5. **100% Auditable Source**: Pure Shell + Python scripts with zero closed-source binaries or telemetry; every PR is verified by GitHub Actions CI (`shellcheck` + `xray run -test` config validation).
@@ -90,7 +90,7 @@ npx skills add CatEacc/vps-xray-runbook
 Instead of hardcoding overused big-tech or Cloudflare-fronted domains, both `setup.sh` and `pure.sh` test an audited 9-region non-Cloudflare SNI pool directly on the VPS, verifying TLS 1.3 + X25519 + H2 + non-CF + lowest RTT before writing the config.
 
 ### Why did Xray v26+ remove `allowInsecure`?
-Xray-core v26+ removed `allowInsecure` to prevent silent MITM attacks. When deploying self-signed Hysteria2 (`setup.sh`) or TLS certificates, the script automatically pins the certificate SHA-256 hash (`pcs` / `pinSHA256`) in exported share links and Clash YAML.
+Xray-core v26+ removed `allowInsecure` to prevent silent MITM attacks. In this repository, Xray VLESS nodes use REALITY public-key authentication (`pbk`) or Cloudflare's public CA-signed edge certificate (never unpinned self-signed client TLS), while self-signed Hysteria2 (`setup.sh`) explicitly pins the server certificate SHA-256 hash (`pinSHA256` / `fingerprint`) alongside self-signed CA bypass in exported share links and Clash YAML.
 
 ### How do I access the 3x-ui web panel after running `setup.sh`?
 For security, 3x-ui listens only on `127.0.0.1`. Use the SSH local port-forwarding command printed at the end of installation (for example `ssh -L <port>:127.0.0.1:<port> root@<vps-ip>`) and open `https://127.0.0.1:<port>/<basepath>` locally.

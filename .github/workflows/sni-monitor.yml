@@ -67,7 +67,7 @@ jobs:
                   return "连接被重置"
               if "已切入cloudfront" in low or "cloudfront" in low:
                   return "已切入 CloudFront（免费档公共 CDN）"
-              if "cloudflare" in low or "cf" in low:
+              if "已切入cf" in low or "cloudflare" in low:
                   return "已切入 Cloudflare（免费档公共 CDN）"
               return raw[:80]
 
